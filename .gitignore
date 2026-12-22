@@ -1,0 +1,10 @@
+# Rust build natijalari
+rust-app/target/
+
+# WebView2 profillari va keshi (har bir oynaning Google akkaunti shu yerda saqlanadi)
+profiles/
+*.WebView2/
+
+# Mahalliy sozlamalar
+slots.json
+*.log

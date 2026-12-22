@@ -1,0 +1,17 @@
+[package]
+name = "yt-kop-ekran"
+version = "0.1.0"
+edition = "2021"
+description = "Bir ekranda 8 tagacha YouTube oynasi — har birida alohida Google akkaunt"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+http = "1"
+serde_json = "1"
+url = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

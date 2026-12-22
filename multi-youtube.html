@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YouTube Ko'p Ekran — 5-8 ta video bir ekranda</title>
+<style>
+:root{
+  --bg:#000000; --panel:#0b0b0d; --line:#202024; --txt:#e7ecf3;
+  --dim:#8b95a7; --acc:#ff3b30; --blue:#3b82f6; --ok:#2ec27e;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+header{position:sticky;top:0;z-index:20;background:linear-gradient(#0a0a0b,#000 85%);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:9px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.brand{font-size:16px;font-weight:700;letter-spacing:.2px}
+.brand .sub{color:var(--dim);font-weight:400;font-size:12.5px;margin-left:9px}
+input[type=text]{flex:1;min-width:260px;background:#000;border:1px solid var(--line);color:var(--txt);padding:10px 13px;border-radius:9px;outline:none;font-size:14px}
+input[type=text]:focus{border-color:var(--blue)}
+button{background:#141416;border:1px solid var(--line);color:var(--txt);padding:8px 12px;border-radius:9px;cursor:pointer;font-size:13px;font-family:inherit;white-space:nowrap}
+button:hover{background:#1f1f23}
+button.primary{background:var(--acc);border-color:#c62b22;font-weight:600}
+button.primary:hover{background:#ff5147}
+#pinBtn.on{background:#26402a;border-color:#3f7a48;color:#a9f3c0}
+.seg{display:flex;gap:4px;align-items:center;color:var(--dim);font-size:13px}
+.seg button{padding:6px 11px}
+.seg button.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+label.chk{color:var(--dim);display:flex;gap:6px;align-items:center;font-size:13px;cursor:pointer;user-select:none}
+main{padding:14px}
+.grid{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:10px;align-items:start}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.tile.focused{order:-1;grid-column:1/-1;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.frame{position:relative;background:#000;aspect-ratio:16/9}
+.tile.focused .frame{aspect-ratio:auto;height:min(66vh,560px)}
+.frame iframe{position:absolute;inset:0;width:100%!important;height:100%!important;border:0;display:block}
+.ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#7b8496;font-size:13px;background:#000;z-index:1}
+.err{position:absolute;inset:0;background:rgba(8,9,12,.93);display:flex;flex-direction:column;gap:9px;align-items:center;justify-content:center;text-align:center;padding:16px;z-index:4;font-size:13px;color:#cfd6e4}
+.err[hidden],.empty[hidden]{display:none!important}
+.err a{color:#7db6ff}
+.badge{position:absolute;top:6px;left:6px;background:rgba(0,0,0,.7);border:1px solid #333b4d;color:#fff;font-size:11px;padding:1px 7px;border-radius:6px;z-index:3;pointer-events:none}
+.tile.playing .badge{border-color:var(--ok);color:#9ff3cf}
+.bar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#08080a;border-top:1px solid var(--line)}
+.title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:#cfd6e4}
+.tools{display:flex;gap:4px}
+.tools button{padding:4px 7px;font-size:13px;line-height:1.3;border-radius:7px}
+.tools button.muted{background:#3a1d1d;border-color:#5c2b28;color:#ff8d84}
+.empty{max-width:640px;margin:8vh auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 30px}
+.empty h2{margin:0 0 8px;font-size:19px}
+.empty p,.empty li{color:var(--dim);font-size:13.5px}
+.empty ol{padding-left:20px;line-height:1.9}
+.empty kbd{background:#000;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:12px;color:#cfd6e4}
+/* launcher: bo'sh oyna kvadratchalari */
+.tile.slot{position:relative;aspect-ratio:16/9;border-style:dashed;border-color:#2a2a30;background:#0a0a0c}
+.slot-num{position:absolute;top:6px;left:8px;color:#6b7486;font-size:11px}
+.slot-inner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:10px;text-align:center}
+.slot-plus{font-size:24px;line-height:1;color:var(--blue);font-weight:700}
+.slot-text{color:#6d7688;font-size:12px}
+.slot-url{width:min(230px,88%);background:#000;border:1px solid #202024;color:var(--txt);border-radius:7px;padding:6px 9px;font-size:12px;outline:none;font-family:inherit}
+.slot-url:focus{border-color:var(--blue)}
+.slot-add{background:#141416;border:1px solid #202024;color:var(--txt);border-radius:7px;padding:5px 14px;font-size:12px;cursor:pointer;font-family:inherit}
+.slot-add:hover{background:#1f1f23}
+footer{color:#5f697c;font-size:12px;padding:4px 14px 18px;text-align:center}
+footer b{color:var(--dim);font-weight:600}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:#111114;border:1px solid #2a2a30;color:#e7ecf3;padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:99;max-width:90vw;text-align:center;font-size:13.5px}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media (max-width:760px){.grid{--cols:1!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="row">
+    <div class="brand">📺 YouTube Ko'p Ekran<span class="sub">multik, kino, musiqa, analitika — hammasi bir ekranda</span></div>
+    <div style="flex:1"></div>
+    <label class="chk"><input type="checkbox" id="singleAudio" checked> Ovoz faqat bitta videoda</label>
+    <button id="pinBtn" title="Oyna barcha oynalar ustida turadi" style="display:none">📌 Doim yuqorida</button>
+    <button id="fsBtn" title="To'liq ekran">⛶ To'liq ekran</button>
+  </div>
+  <div class="row">
+    <input type="text" id="urlInput" placeholder="YouTube havolasini kiriting (watch, youtu.be, shorts, playlist)...  Bir nechtani bo'sh joy bilan qo'shish mumkin" autocomplete="off">
+    <button class="primary" id="addBtn">+ Qo'shish</button>
+  </div>
+  <div class="row">
+    <div class="seg">Ustunlar:
+      <button data-cols="2">2</button>
+      <button data-cols="3">3</button>
+      <button data-cols="4">4</button>
+    </div>
+    <div style="width:1px;height:22px;background:var(--line)"></div>
+    <button id="playAll">▶ Barchasini ijro</button>
+    <button id="pauseAll">⏸ Hammasini to'xtatish</button>
+    <button id="muteAll">🔇 Ovozsiz</button>
+    <button id="clearAll">🗑 Tozalash</button>
+  </div>
+</header>
+
+<main>
+  <div id="grid" class="grid" style="--cols:4"></div>
+</main>
+
+<footer>
+  <b>Launcher:</b> 8 ta oynacha — bo'sh oynaga YouTube havolasini qo'yib <b>Qo'shish</b> (yoki Enter) bosing. <b>1</b>–<b>8</b> raqami — kattalashtirish, <b>Esc</b> — chiqish.
+</footer>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  window.__ytQ = [];
+  window.onYouTubeIframeAPIReady = function(){
+    window.__ytReady = true;
+    window.__ytQ.splice(0).forEach(function(f){ try{ f(); }catch(e){ console.error(e); } });
+  };
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+
+<script>
+(function(){
+"use strict";
+
+var $ = function(s){ return document.querySelector(s); };
+var grid = $("#grid"), input = $("#urlInput"), toastEl = $("#toast");
+var LS = "yt-kop-ekran-v2";
+var SLOTS = 8;   // launcher: har doim 8 ta oynacha
+
+var state = { items: [], cols: 4 };
+var hadStorage = false;
+try{
+  var raw = localStorage.getItem(LS);
+  if(raw){
+    hadStorage = true;
+    var p = JSON.parse(raw);
+    if(p && Array.isArray(p.items)){ state = p; }
+  }
+}catch(e){}
+if(!Array.isArray(state.items)) state.items = [];
+if(!state.cols) state.cols = 4;
+
+// Birinchi ochilishda namuna videolar (keyin ✕ bilan o'chirib, o'zingiznikini qo'shasiz)
+if(!hadStorage && state.items.length === 0){
+  var DEFAULT_VIDEOS = [
+    "XqZsoesa55w", // Baby Shark — bolalar uchun multik
+    "jNQXAC9IVRw", // Me at the zoo
+    "dQw4w9WgXcQ", // Rick Astley — musiqa
+    "JGwWNGJdvx8", // Ed Sheeran — Shape of You
+    "kJQP7kW5f8Y", // Despacito
+    "9bZkp7q19f0"  // Gangnam Style
+  ];
+  state.items = DEFAULT_VIDEOS.map(function(id, i){
+    return { key: "kseed" + i, v: id, list: null };
+  });
+  try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){}
+}
+
+var entries = new Map();   // key -> {item, tile, player, ...}
+var apiReady = false;
+var mode = "api";          // "api" — rasmiy YouTube API, "lite" — oddiy iframe (API bloklanganda)
+
+/* ---------- yordamchilar ---------- */
+
+function save(){ try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){} }
+
+var toastTimer = null;
+function toast(msg, ms){
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, ms || 2800);
+}
+
+function whenYtReady(cb){
+  if(window.__ytReady && window.YT && YT.Player){ cb(); }
+  else { window.__ytQ.push(cb); }
+}
+
+function extract(raw){
+  raw = (raw || "").trim();
+  if(!raw) return null;
+  if(/^[\w-]{11}$/.test(raw)) return { v: raw, list: null };
+  var u;
+  try{ u = new URL(/^https?:/i.test(raw) ? raw : "https://" + raw); }
+  catch(e){ return null; }
+  var h = u.hostname.replace(/^www\./, "");
+  var v = null, list = u.searchParams.get("list");
+  if(h === "youtu.be"){
+    v = u.pathname.slice(1).split("/")[0] || null;
+  } else if(/(^|\.)youtube(-nocookie)?\.com$/.test(h)){
+    if(u.pathname === "/watch"){
+      v = u.searchParams.get("v");
+    } else if(u.pathname === "/playlist"){
+      v = null;
+    } else {
+      var m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/);
+      if(m) v = m[1];
+      if(!v) v = u.searchParams.get("v");
+    }
+  } else {
+    return null;
+  }
+  if(v && !/^[\w-]{11}$/.test(v)) v = null;
+  if(v) list = null;              // video bo'lsa — bitta video, playlist tashlanadi
+  if(!v && !list) return null;
+  return { v: v, list: list };
+}
+
+function watchUrl(it){
+  if(it.v) return "https://www.youtube.com/watch?v=" + it.v;
+  return "https://www.youtube.com/playlist?list=" + it.list;
+}
+
+function setIdx(key, i){
+  var e = entries.get(key);
+  if(e) e.tile.querySelector(".badge").textContent = "#" + (i + 1);
+}
+
+function refreshTitle(e){
+  try{
+    var d = e.player && e.player.getVideoData && e.player.getVideoData();
+    if(d && d.title){
+      var t = e.tile.querySelector(".title");
+      t.textContent = d.title; t.title = d.title;
+    }
+  }catch(err){}
+}
+
+function updateMute(e){
+  var b = e.tile.querySelector('[data-act="mute"]');
+  b.textContent = e.muted ? "🔇" : "🔊";
+  b.classList.toggle("muted", !!e.muted);
+  b.title = e.muted ? "Ovozni yoqish" : "Ovozni o'chirish";
+}
+
+function updatePp(e){
+  var b = e.tile.querySelector('[data-act="pp"]');
+  if(b) b.textContent = e.litePlaying ? "⏸" : "▶";
+}
+
+/* ---------- oddiy (fallback) rejim: API skripti bloklanganda ---------- */
+
+function liteUrl(it){
+  var base = it.v
+    ? "https://www.youtube.com/embed/" + it.v
+    : "https://www.youtube.com/embed/videoseries?list=" + encodeURIComponent(it.list);
+  var q = "enablejsapi=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&mute=1";
+  if(location.protocol === "http:" || location.protocol === "https:") q += "&origin=" + encodeURIComponent(location.origin);
+  return base + (base.indexOf("?") >= 0 ? "&" : "?") + q;
+}
+
+function liteCmd(e, func){
+  if(!e.iframe || !e.iframe.contentWindow) return;
+  try{
+    e.iframe.contentWindow.postMessage(
+      JSON.stringify({ event: "command", func: func, args: [] }), "https://www.youtube.com");
+  }catch(err){}
+}
+
+function createLite(e){
+  var ph = e.tile.querySelector(".ph");
+  if(ph) ph.style.display = "none";
+  var f = document.createElement("iframe");
+  f.src = liteUrl(e.item);
+  f.title = "YouTube video";
+  f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  f.setAttribute("allowfullscreen", "");
+  e.iframe = f;
+  e.muted = true;          // lite rejim ovozsiz boshlanadi (avtopley bloklanmasin)
+  e.litePlaying = false;
+  e.tile.querySelector(".frame").appendChild(f);
+  updateMute(e);
+  updatePp(e);
+}
+
+function muteEntry(o){
+  if(o.iframe){ liteCmd(o, "mute"); o.muted = true; updateMute(o); return; }
+  if(!o.player) return;
+  try{ o.player.mute(); }catch(err){}
+  o.muted = true; updateMute(o);
+}
+
+function playEntry(e, forceMute){
+  if(e.iframe){
+    if(forceMute){ liteCmd(e, "mute"); e.muted = true; updateMute(e); }
+    liteCmd(e, "playVideo");
+    e.litePlaying = true; updatePp(e);
+    return;
+  }
+  doPlay(e, forceMute);
+}
+
+function pauseEntry(e){
+  e.expected = false;
+  if(e.iframe){ liteCmd(e, "pauseVideo"); e.litePlaying = false; updatePp(e); return; }
+  try{ e.player && e.player.pauseVideo(); }catch(err){}
+}
+
+function showErr(e, msg){
+  var box = e.tile.querySelector(".err");
+  box.innerHTML = "";
+  var s = document.createElement("div");
+  s.textContent = msg;
+  var a = document.createElement("a");
+  a.href = watchUrl(e.item); a.target = "_blank"; a.rel = "noopener";
+  a.textContent = "YouTube'da ochish ↗";
+  box.appendChild(s); box.appendChild(a);
+  box.hidden = false;
+}
+
+/* ---------- ijro boshqaruvi ---------- */
+
+function doPlay(e, forceMute){
+  if(!e.player) return;
+  if(forceMute){
+    try{ e.player.mute(); }catch(err){}
+    e.muted = true; updateMute(e);
+  }
+  e.expected = true;
+  try{ e.player.playVideo(); }catch(err){ return; }
+  if(forceMute){ e.expected = false; return; }
+
+  clearTimeout(e._t);
+  e._t = setTimeout(function(){
+    if(!e.expected || !e.player) return;
+    var s = -9;
+    try{ s = e.player.getPlayerState(); }catch(err){}
+    if(e.everPlayed || s === 1 || s === 3){ e.expected = false; return; }
+    // ijro bloklandi (ovozli autoplay taqiqlangan) → ovozsiz qayta urinish
+    try{
+      e.player.mute(); e.player.playVideo();
+      e.muted = true; updateMute(e);
+      e.expected = false;
+      toast("Ovoz avtomatik o'chirildi — ovozni yoqish uchun 🔊 tugmasini bosing", 4200);
+    }catch(err){}
+  }, 1000);
+}
+
+function togglePlay(e){
+  if(e.iframe){ if(e.litePlaying) pauseEntry(e); else playEntry(e, false); return; }
+  if(!e.player){ toast("Video hali tayyor emas"); return; }
+  var s = -9;
+  try{ s = e.player.getPlayerState(); }catch(err){}
+  if(s === 1 || s === 3){ e.expected = false; e.player.pauseVideo(); }
+  else doPlay(e, false);
+}
+
+function toggleMute(e){
+  if(e.iframe){
+    if(e.muted){
+      liteCmd(e, "unMute"); e.muted = false; updateMute(e);
+      if($("#singleAudio").checked){
+        entries.forEach(function(o){ if(o !== e && !o.muted) muteEntry(o); });
+      }
+    } else { liteCmd(e, "mute"); e.muted = true; updateMute(e); }
+    return;
+  }
+  if(!e.player) return;
+  if(e.muted){
+    try{ e.player.unMute(); }catch(err){}
+    e.muted = false; updateMute(e);
+    if($("#singleAudio").checked){
+      entries.forEach(function(o){ if(o !== e && o.player && !o.muted) muteEntry(o); });
+    }
+  } else {
+    try{ e.player.mute(); }catch(err){}
+    e.muted = true; updateMute(e);
+  }
+}
+
+function toggleFocus(key){
+  var on = false;
+  entries.forEach(function(o){
+    if(o.tile.classList.contains("focused")) on = (o.item.key === key);
+    o.tile.classList.remove("focused");
+  });
+  if(!on){
+    var e = entries.get(key);
+    if(e){
+      e.tile.classList.add("focused");
+      e.tile.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+}
+
+function removeItem(key){
+  var e = entries.get(key);
+  if(e){
+    try{ e.player && e.player.destroy(); }catch(err){}
+    e.tile.remove();
+  }
+  entries.delete(key);
+  state.items = state.items.filter(function(i){ return i.key !== key; });
+  save();
+}
+
+/* ---------- katak va player ---------- */
+
+function createTile(it){
+  var tile = document.createElement("div");
+  tile.className = "tile";
+  tile.innerHTML =
+    '<div class="frame">' +
+      '<div class="ph">YouTube yuklanmoqda…</div>' +
+      '<div class="holder" id="ph_' + it.key + '"></div>' +
+      '<div class="err" hidden></div>' +
+      '<div class="badge">#</div>' +
+    '</div>' +
+    '<div class="bar">' +
+      '<div class="title">Video</div>' +
+      '<div class="tools">' +
+        '<button data-act="pp" title="Ijro / To\'xtatish">▶</button>' +
+        '<button data-act="mute" title="Ovoz">🔊</button>' +
+        '<button data-act="focus" title="Kattalashtirish (1-9 raqamlari)">⛶</button>' +
+        '<button data-act="open" title="YouTube\'da ochish">↗</button>' +
+        '<button data-act="del" title="O\'chirish">✕</button>' +
+      '</div>' +
+    '</div>';
+  grid.appendChild(tile);
+
+  var e = { item: it, tile: tile, player: null, muted: false, expected: false,
+            everPlayed: false, pendingPlay: false };
+  entries.set(it.key, e);
+
+  tile.addEventListener("click", function(ev){
+    var b = ev.target.closest ? ev.target.closest("button") : null;
+    if(!b) return;
+    var act = b.getAttribute("data-act");
+    if(act === "pp") togglePlay(e);
+    else if(act === "mute") toggleMute(e);
+    else if(act === "focus") toggleFocus(it.key);
+    else if(act === "open") window.open(watchUrl(it), "_blank");
+    else if(act === "del"){ removeItem(it.key); render(); }
+  });
+
+  if(apiReady || mode === "lite") initPlayer(it);
+  return e;
+}
+
+function initPlayer(it){
+  var e = entries.get(it.key);
+  if(!e || e.player || e.iframe) return;
+  if(mode === "lite"){ createLite(e); return; }
+
+  var pv = { controls:1, rel:0, modestbranding:1, playsinline:1,
+             enablejsapi:1, iv_load_policy:3, fs:1 };
+  if(location.protocol === "http:" || location.protocol === "https:") pv.origin = location.origin;
+
+  var opts = {
+    height: "100%", width: "100%",
+    playerVars: pv,
+    events: {
+      onReady: function(ev){
+        e.ready = true;
+        var ph = e.tile.querySelector(".ph");
+        if(ph) ph.style.display = "none";
+        refreshTitle(e);
+        updateMute(e);
+        if(e.pendingPlay){ e.pendingPlay = false; doPlay(e, true); }
+      },
+      onStateChange: function(ev){
+        var s = ev.data;
+        e.tile.classList.toggle("playing", s === 1);
+        e.tile.querySelector('[data-act="pp"]').textContent = (s === 1 || s === 3) ? "⏸" : "▶";
+        if(s === 1){ e.everPlayed = true; e.expected = false; refreshTitle(e); }
+        if(s === 0 && e.item.list) refreshTitle(e);   // playlistda keyingi video
+      },
+      onError: function(ev){
+        var c = ev.data, msg = "Xatolik yuz berdi";
+        if(c === 101 || c === 105 || c === 150) msg = "Bu video saytga joylashtirish (embed) uchun yopiq";
+        else if(c === 100) msg = "Video topilmoki yoki xususiy";
+        else if(c === 2 || c === 5) msg = "Video ochilmadi";
+        showErr(e, msg);
+      }
+    }
+  };
+
+  if(it.v) opts.videoId = it.v;
+  if(!it.v && it.list){ pv.listType = "playlist"; pv.list = it.list; }
+
+  try{
+    e.player = new YT.Player("ph_" + it.key, opts);
+  }catch(err){
+    showErr(e, "Player yaratilmadi");
+  }
+}
+
+/* ---------- render ---------- */
+
+function render(){
+  grid.style.setProperty("--cols", state.cols);
+  Array.prototype.forEach.call(document.querySelectorAll("[data-cols]"), function(b){
+    b.classList.toggle("on", Number(b.getAttribute("data-cols")) === state.cols);
+  });
+
+  var keys = {};
+  state.items.forEach(function(it){ keys[it.key] = 1; });
+  Array.from(entries.keys()).forEach(function(k){ if(!keys[k]) removeItem(k); });
+
+  state.items.forEach(function(it, i){
+    if(!entries.has(it.key)) createTile(it);
+    setIdx(it.key, i);
+  });
+
+  renderSlots();
+}
+
+/* ---------- launcher: bo'sh oyna kvadratchalari ---------- */
+
+function renderSlots(){
+  Array.prototype.forEach.call(grid.querySelectorAll(".slot"), function(s){ s.remove(); });
+  for(var i = state.items.length; i < SLOTS; i++){
+    grid.appendChild(createSlot(i));
+  }
+}
+
+function createSlot(i){
+  var el = document.createElement("div");
+  el.className = "tile slot";
+  el.innerHTML =
+    '<div class="slot-num">#' + (i + 1) + '</div>' +
+    '<div class="slot-inner">' +
+      '<div class="slot-plus">＋</div>' +
+      '<div class="slot-text">Bo\'sh oyna — YouTube havolasini qo\'ying</div>' +
+      '<input class="slot-url" type="text" placeholder="https://youtu.be/..." autocomplete="off">' +
+      '<button class="slot-add">Qo\'shish</button>' +
+    '</div>';
+
+  var inp = el.querySelector(".slot-url");
+  var btn = el.querySelector(".slot-add");
+  function go(){
+    var v = inp.value.trim();
+    if(!v){ inp.focus(); return; }
+    addVideoFromText(v);
+  }
+  btn.addEventListener("click", go);
+  inp.addEventListener("keydown", function(ev){
+    if(ev.key === "Enter"){ ev.preventDefault(); go(); }
+  });
+  return el;
+}
+
+function addVideoFromText(raw){
+  var id = extract(raw);
+  if(!id){ toast("Noto'g'ri YouTube havolasi"); return false; }
+  var dupKey = null;
+  state.items.forEach(function(it){
+    if(!dupKey && ((it.v && it.v === id.v) || (!it.v && it.list && it.list === id.list))) dupKey = it.key;
+  });
+  if(dupKey){ toggleFocus(dupKey); toast("Bu video allaqachon ro'yxatda"); return false; }
+  state.items.push({ key: "k" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3),
+                     v: id.v, list: id.list });
+  save();
+  render();
+  toast("Video qo'shildi");
+  return true;
+}
+
+/* ---------- qo'shish ---------- */
+
+function addFromInput(){
+  var parts = input.value.split(/\s+/).filter(Boolean);
+  if(!parts.length){ toast("Avval YouTube havolasini kiriting"); return; }
+  var added = 0, dup = 0, bad = 0;
+
+  parts.forEach(function(p){
+    var id = extract(p);
+    if(!id){ bad++; return; }
+    var exists = state.items.some(function(it){
+      return (it.v && it.v === id.v) || (!it.v && it.list && it.list === id.list);
+    });
+    if(exists){
+      dup++;
+      var key = state.items.filter(function(it){
+        return (it.v && it.v === id.v) || (!it.v && it.list && it.list === id.list);
+      })[0].key;
+      toggleFocus(key);
+      return;
+    }
+    state.items.push({ key: "k" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3),
+                       v: id.v, list: id.list });
+    added++;
+  });
+
+  input.value = "";
+  if(bad) toast("Noto'g'ri yoki boshqa sayt havolasi: " + bad + " ta", 3500);
+  else if(dup && !added) toast("Bu video allaqachon ro'yxatda");
+  else if(added) toast(added + " ta video qo'shildi");
+
+  save();
+  render();
+  if(added) input.focus();
+}
+
+/* ---------- tugmalar ---------- */
+
+$("#addBtn").addEventListener("click", addFromInput);
+input.addEventListener("keydown", function(ev){ if(ev.key === "Enter") addFromInput(); });
+
+Array.prototype.forEach.call(document.querySelectorAll("[data-cols]"), function(b){
+  b.addEventListener("click", function(){
+    state.cols = Number(b.getAttribute("data-cols"));
+    save(); render();
+  });
+});
+
+$("#playAll").addEventListener("click", function(){
+  if(!entries.size){ toast("Avval video qo'shing"); return; }
+  entries.forEach(function(e){
+    if(e.iframe){ playEntry(e, true); return; }
+    if(!e.player){ e.pendingPlay = true; return; }
+    playEntry(e, true);
+  });
+  toast("Barchasi ovozsiz boshlandi — kerakli katakning 🔊 tugmasini bosing", 4500);
+});
+
+$("#pauseAll").addEventListener("click", function(){
+  entries.forEach(pauseEntry);
+});
+
+$("#muteAll").addEventListener("click", function(){
+  entries.forEach(muteEntry);
+  toast("Barchasi ovozsiz");
+});
+
+$("#clearAll").addEventListener("click", function(){
+  if(!state.items.length) return;
+  if(!confirm("Barcha videolar o'chirilsinmi?")) return;
+  Array.from(entries.keys()).forEach(removeItem);
+  save(); render();
+});
+
+$("#fsBtn").addEventListener("click", function(){
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+});
+
+// Rust ilovasida: "Doim yuqorida" (always-on-top) tugmasi
+var pinBtn = $("#pinBtn");
+if(window.ipc && window.ipc.postMessage){
+  pinBtn.style.display = "";
+  pinBtn.addEventListener("click", function(){
+    window.ipc.postMessage("toggle-pin");
+    pinBtn.classList.toggle("on");
+    toast(pinBtn.classList.contains("on")
+      ? "Oyna endi doim yuqorida turadi"
+      : "Doim yuqorida rejim o'chirildi", 2200);
+  });
+}
+
+/* ---------- klaviatura ---------- */
+
+document.addEventListener("keydown", function(ev){
+  var t = ev.target;
+  if(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+  if(ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+  if(ev.key === "Escape"){
+    entries.forEach(function(o){ o.tile.classList.remove("focused"); });
+    return;
+  }
+  if(/^[1-9]$/.test(ev.key)){
+    var it = state.items[Number(ev.key) - 1];
+    if(it) toggleFocus(it.key);
+    return;
+  }
+  var fKey = null;
+  state.items.forEach(function(it){
+    var e = entries.get(it.key);
+    if(e && e.tile.classList.contains("focused")) fKey = it.key;
+  });
+  if(!fKey) return;
+  var e = entries.get(fKey);
+  if(!e) return;
+
+  if(ev.key === " "){
+    ev.preventDefault();
+    togglePlay(e);
+  } else if(ev.key === "m" || ev.key === "M"){
+    toggleMute(e);
+  }
+});
+
+/* ---------- ishga tushirish ---------- */
+
+whenYtReady(function(){
+  apiReady = true;
+  state.items.forEach(initPlayer);
+});
+
+setTimeout(function(){
+  if(!apiReady && mode === "api"){
+    mode = "lite";
+    state.items.forEach(initPlayer);
+    toast("YouTube API yuklanmadi — oddiy rejimda davom etmoqda", 5000);
+  }
+}, 9000);
+
+render();
+
+})();
+</script>
+</body>
+</html>
