@@ -20,6 +20,18 @@ Bir oynada **8 tagacha (va undan ko'p) YouTube oynasi** — har bir oyna alohida
 - **Sahifalash:** ekranda qulay bo'lishi uchun har sahifada 8 ta oyna ko'rinadi (`◀ 1/4 ▶`). Boshqa sahifadagi oynalar birinchi marta o'sha sahifa ochilganda yaratiladi, keyin doim ishlab turaveradi (qayta yuklanmaydi).
 - **Fokusda avtomatik pauza:** biror oynani kattalashtirsangiz (`#N`), boshqa barcha oynalardagi videolar `video.pause()` orqali to'xtatiladi va yashiriladi. Kichraytirganda avval ijro etilayotgan videolar o'zi davom etadi.
 - **Sifat cheklovi:** kichik oynalardagi videolar sozlamada tanlangan sifatda (standart **240p**) ijro etiladi — strim va oddiy videolar uchun bir xil. Sifat launcher panelidagi "Sifat" tanlagichidan o'zgartiriladi (144p–1080p). Har 20 sekundda qayta qo'llanadi (reklama/yangi videodan keyin ham). Kattalashtirilgan oynada sifat maksimal (`hd1080`) bo'ladi.
+- **GPU va disk:** video dekodlash/chizish videokartaga yuklanadi (`--enable-gpu-rasterization`, `--enable-zero-copy`, `--ignore-gpu-blocklist`), kesh esa SSD/diskka yoziladi (`--disk-cache-size=512MB`) — RAM va CPU kamroq band bo'ladi.
+- **Qora tema:** YouTube va launcher `Theme::Dark` rejimida ochiladi (`prefers-color-scheme: dark`), yuklanish paytida oq flash yo'q (fon qora).
+- **Launcher:** havola kiritish, sahifalar, slot chiplari (akkaunt nomi/email + sarlavha tooltip), sifat, ustunlar, ⟳ yangilash, ⏸/▶ pauza-davom, 📌 doim yuqorida, ⛶ to'liq ekran.
+
+## Server kerakmi?
+
+**Yo'q — server kerak emas.** `YT-Kop-Ekran.exe` to'liq lokal desktop ilova:
+
+- Ma'lumotlar (slots.json, profillar, akkauntlar, kesh) faqat kompyuterda saqlanadi
+- Faqat internet kerak — YouTube sahifalarini ochish uchun
+- Hech qanday backend, baza yoki hosting talab qilinmaydi
+- Internet bo'lmasa ham ilova ochiladi va sozlamalar/akkauntlar joyida turadi (videolar yuklanmaydi)
 
 ## Ishga tushirish
 

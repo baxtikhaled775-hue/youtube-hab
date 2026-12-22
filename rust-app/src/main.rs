@@ -17,22 +17,22 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::CreateCoreWebView2EnvironmentCompletedHandler;
 use windows::core::{HSTRING, PCWSTR};
 use wry::{
-    MemoryUsageLevel, NewWindowResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows,
-    WebViewExtWindows,
+    MemoryUsageLevel, NewWindowResponse, Rect, Theme, WebView, WebViewBuilder,
+    WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
 /// Bir sahifada bir vaqtda faol bo'ladigan oynalar soni.
 /// Qolgan slotlar (sahifalar) faqat URL sifatida saqlanadi va sahifa
 /// ochilganda yaratiladi — shu hisobiga 10, 20, 30+ oyna ham qotmaydi.
 const PER_PAGE: usize = 8;
-const TOOLBAR_H: f64 = 108.0; // logical piksel
+const TOOLBAR_H: f64 = 112.0; // logical piksel
 
 #[derive(Debug)]
 enum UserEvent {
     Cmd(String),
     ApplyQuality,
-    /// Slotdagi akkaunt holati: (slot indeksi, kirganmi, nom/email)
-    Account(usize, bool, String),
+    /// Slotdagi akkaunt holati: (slot indeksi, kirganmi, nom/email, sahifa sarlavhasi)
+    Account(usize, bool, String, String),
 }
 
 /// Faol (yaratilgan) oyna. WebView2 umumiy muhitda ishlaydi,
@@ -51,6 +51,8 @@ struct App {
     fullscreen: bool,
     quality: String,                      // kichik oynalar sifati: tiny|small|medium|large|hd720|hd1080
     accounts: HashMap<usize, String>,     // slot indeksi -> ulangan Google akkaunt (nom/email)
+    titles: HashMap<usize, String>,       // slot indeksi -> YouTube sahifa sarlavhasi
+    all_paused: bool,                     // "barchasini pauza" tugmasi holati
     env: ICoreWebView2Environment,        // barcha oynalar uchun bitta umumiy WebView2 muhiti
     low_mem: HashSet<usize>,              // xotirasi "Low" rejimga o'tkazilgan (yashirin) slotlar
     proxy: EventLoopProxy<UserEvent>,     // sifat sozlash uchun kechiktirilgan vazifalar
@@ -68,6 +70,8 @@ impl App {
             fullscreen: false,
             quality: "small".to_string(), // standart: 240p
             accounts: HashMap::new(),
+            titles: HashMap::new(),
+            all_paused: false,
             env,
             low_mem: HashSet::new(),
             proxy,
@@ -302,6 +306,7 @@ fn sync_ui(toolbar: &WebView, app: &App) {
             "url": url,
             "focused": app.focused == Some(idx),
             "account": app.accounts.get(&idx),
+            "title": app.titles.get(&idx),
         }));
     }
     let state = serde_json::json!({
@@ -312,6 +317,7 @@ fn sync_ui(toolbar: &WebView, app: &App) {
         "pinned": app.pinned,
         "total": app.filled_count(),
         "quality": app.quality,
+        "paused": app.all_paused,
     });
     let js = format!("window.__state && window.__state({});", state);
     let _ = toolbar.evaluate_script(&js);
@@ -332,7 +338,17 @@ fn create_shared_environment() -> Result<ICoreWebView2Environment, String> {
 
     let (tx, rx) = mpsc::channel::<Result<ICoreWebView2Environment, webview2_com::Error>>();
     let options = webview2_com::CoreWebView2EnvironmentOptions::default();
-    let args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+    // - autoplay: 5-30 oyna o'zi ijro etishi uchun
+    // - GPU: video dekodlash va chizishni videokartaga yuklash (CPU yengillashadi)
+    // - disk kesh: 512 MB kesh SSD/diskka yoziladi, RAM kamroq band bo'ladi
+    let args = concat!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
+        "--autoplay-policy=no-user-gesture-required ",
+        "--enable-gpu-rasterization ",
+        "--enable-zero-copy ",
+        "--ignore-gpu-blocklist ",
+        "--disk-cache-size=536870912"
+    );
     unsafe {
         options.set_additional_browser_arguments(args.to_string());
         CreateCoreWebView2EnvironmentWithOptions(
@@ -377,6 +393,7 @@ fn create_slot(
         .with_profile_name(format!("slot-{}", idx + 1))
         .with_url(url)
         .with_autoplay(true)
+        .with_theme(Theme::Dark)
         .with_background_color((0, 0, 0, 255))
         .with_bounds(rect(0, 0, 16, 16))
         .with_new_window_req_handler(|url, _features| {
@@ -452,7 +469,7 @@ fn apply_quality(app: &App) {
 
 /* ---------- akkauntni aniqlash (launcherda ko'rsatish va eslab qolish) ---------- */
 
-const JS_ACCOUNT: &str = "(function(){try{var logged=false;try{logged=!!(window.ytcfg&&window.ytcfg.get&&window.ytcfg.get('LOGGED_IN'));}catch(e){}var label='';var b=document.getElementById('avatar-btn');if(b){label=b.getAttribute('aria-label')||b.title||'';}if(!label){var img=document.querySelector('ytd-topbar-menu-button-renderer img');if(img){label=img.getAttribute('alt')||'';}}if(!label){var m=document.querySelector('ytd-topbar-menu-button-renderer');if(m){label=m.getAttribute('aria-label')||'';}}if(label){logged=true;}return {logged:logged,label:label};}catch(e){return {logged:false,label:''};}})()";
+const JS_ACCOUNT: &str = "(function(){try{var logged=false;try{logged=!!(window.ytcfg&&window.ytcfg.get&&window.ytcfg.get('LOGGED_IN'));}catch(e){}var label='';var b=document.getElementById('avatar-btn');if(b){label=b.getAttribute('aria-label')||b.title||'';}if(!label){var img=document.querySelector('ytd-topbar-menu-button-renderer img');if(img){label=img.getAttribute('alt')||'';}}if(!label){var m=document.querySelector('ytd-topbar-menu-button-renderer');if(m){label=m.getAttribute('aria-label')||'';}}if(label){logged=true;}var title='';try{title=document.title||'';}catch(e){}return {logged:logged,label:label,title:title};}catch(e){return {logged:false,label:'',title:''};}})()";
 
 fn check_accounts(app: &App) {
     for (&i, rt) in app.runtime.iter() {
@@ -465,13 +482,25 @@ fn check_accounts(app: &App) {
                 .and_then(|s| s.as_str())
                 .unwrap_or("")
                 .to_string();
-            let _ = proxy.send_event(UserEvent::Account(i, logged, label));
+            let title = v
+                .get("title")
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .to_string();
+            let _ = proxy.send_event(UserEvent::Account(i, logged, label, title));
         });
     }
 }
 
-/// Akkaunt holati yangilanganda: xotirada saqlaymiz, slots.json ga yozamiz.
-fn handle_account(app: &mut App, toolbar: &WebView, idx: usize, logged: bool, label: String) {
+/// Akkaunt va sarlavha holati yangilanganda: xotirada saqlaymiz, slots.json ga yozamiz.
+fn handle_account(
+    app: &mut App,
+    toolbar: &WebView,
+    idx: usize,
+    logged: bool,
+    label: String,
+    title: String,
+) {
     let new_label = if logged {
         let mut l = label.trim().to_string();
         if let Some(rest) = l.strip_prefix("Google Account:") {
@@ -486,7 +515,7 @@ fn handle_account(app: &mut App, toolbar: &WebView, idx: usize, logged: bool, la
         String::new()
     };
 
-    let changed = if new_label.is_empty() {
+    let mut changed = if new_label.is_empty() {
         app.accounts.remove(&idx).is_some()
     } else if app.accounts.get(&idx).map(|s| s.as_str()) != Some(new_label.as_str()) {
         app.accounts.insert(idx, new_label);
@@ -494,6 +523,14 @@ fn handle_account(app: &mut App, toolbar: &WebView, idx: usize, logged: bool, la
     } else {
         false
     };
+
+    let title = title.trim().to_string();
+    if !title.is_empty() {
+        if app.titles.get(&idx).map(|s| s.as_str()) != Some(title.as_str()) {
+            app.titles.insert(idx, title);
+            changed = true;
+        }
+    }
 
     if changed {
         save_config(app);
@@ -713,6 +750,7 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
         let p = p.min(maxp);
         if p != app.page {
             clear_focus(app);
+            app.all_paused = false;
             app.page = p;
             ensure_page_created(window, app);
             relayout(window, toolbar, app);
@@ -728,6 +766,35 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
             relayout(window, toolbar, app);
             sync_ui(toolbar, app);
         }
+    } else if msg == "togglepause" {
+        app.all_paused = !app.all_paused;
+        let js = if app.all_paused { JS_PAUSE } else { JS_RESUME };
+        let (start, end) = app.page_bounds(app.page);
+        for i in start..end {
+            if let Some(rt) = app.runtime.get(&i) {
+                let _ = rt.webview.evaluate_script(js);
+            }
+        }
+        sync_ui(toolbar, app);
+        toast_ui(
+            toolbar,
+            if app.all_paused {
+                "Joriy sahifadagi barcha videolar pauza qilindi"
+            } else {
+                "Joriy sahifadagi videolar davom ettirildi"
+            },
+        );
+    } else if msg == "reload" {
+        let (start, end) = app.page_bounds(app.page);
+        let mut n = 0;
+        for i in start..end {
+            if let Some(rt) = app.runtime.get(&i) {
+                let _ = rt.webview.reload();
+                n += 1;
+            }
+        }
+        app.schedule_quality();
+        toast_ui(toolbar, &format!("{} oyna yangilanmoqda…", n));
     } else if let Some(rest) = msg.strip_prefix("quality ") {
         let q = rest.trim();
         if is_valid_quality(q) {
@@ -802,6 +869,7 @@ fn main() {
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(UserEvent::Cmd(req.body().clone()));
         })
+        .with_theme(Theme::Dark)
         .with_background_color((0, 0, 0, 255))
         .with_bounds(rect(0, 0, size.width, (TOOLBAR_H * window.scale_factor()).round() as u32))
         .build_as_child(&window)
@@ -846,8 +914,8 @@ fn main() {
                 apply_quality(&app);
                 check_accounts(&app);
             }
-            Event::UserEvent(UserEvent::Account(idx, logged, label)) => {
-                handle_account(&mut app, &toolbar, idx, logged, label);
+            Event::UserEvent(UserEvent::Account(idx, logged, label, title)) => {
+                handle_account(&mut app, &toolbar, idx, logged, label, title);
             }
             _ => {}
         }

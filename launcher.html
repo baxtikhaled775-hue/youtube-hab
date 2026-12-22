@@ -4,51 +4,116 @@
 <meta charset="utf-8">
 <title>Launcher</title>
 <style>
-:root{--bg:#000;--line:#202024;--txt:#e7ecf3;--dim:#8b95a7;--blue:#3b82f6}
+:root{
+  --bg:#050507; --panel:#0d0d11; --panel2:#15151b; --line:#1f1f27; --line2:#2f2f3a;
+  --txt:#eef1f6; --dim:#8a93a6; --blue:#3b82f6; --red:#ff3b30; --green:#39d98a;
+}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--txt);font:13px system-ui,"Segoe UI",Roboto,Arial,sans-serif;display:flex;flex-direction:column;justify-content:center;gap:7px;padding:8px 12px;overflow:hidden;user-select:none}
-.row{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;min-width:0}
-.brand{font-weight:700;font-size:14px;white-space:nowrap}
-.brand span{color:var(--dim);font-weight:400;font-size:11.5px;margin-left:6px}
-input[type=text]{flex:1;min-width:180px;background:#000;border:1px solid var(--line);color:var(--txt);padding:8px 11px;border-radius:8px;outline:none;font-size:13px;font-family:inherit}
-input[type=text]:focus{border-color:var(--blue)}
-button{background:#141416;border:1px solid var(--line);color:var(--txt);padding:7px 11px;border-radius:8px;cursor:pointer;font-size:12.5px;font-family:inherit;white-space:nowrap}
-button:hover{background:#1f1f23}
-button.primary{background:#ff3b30;border-color:#c62b22;font-weight:600}
-button.primary:hover{background:#ff5147}
-button.on{background:#1d3a5f;border-color:var(--blue);color:#bfdcff}
+body{
+  background:
+    radial-gradient(1100px 260px at 18% -60%, #16305a66, transparent 65%),
+    radial-gradient(900px 220px at 85% -70%, #5a163066, transparent 65%),
+    var(--bg);
+  color:var(--txt);
+  font:13px/1.45 system-ui,"Segoe UI",Roboto,Arial,sans-serif;
+  display:flex;flex-direction:column;justify-content:center;gap:9px;
+  padding:10px 14px;overflow:hidden;user-select:none;
+}
+.row{display:flex;align-items:center;gap:8px;min-width:0}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;white-space:nowrap;letter-spacing:.2px}
+.logo{
+  display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;
+  border-radius:8px;background:linear-gradient(135deg,#ff5044,#c81e1e);color:#fff;font-size:11px;
+  box-shadow:0 4px 14px #ff3b3055;
+}
+.count{
+  font-weight:600;font-size:11px;color:var(--dim);background:var(--panel2);
+  border:1px solid var(--line);border-radius:999px;padding:2px 9px;margin-left:2px;
+}
+.search{flex:1;display:flex;align-items:center;min-width:200px}
+.search input{
+  width:100%;background:#09090c;border:1px solid var(--line);color:var(--txt);
+  padding:9px 14px;border-radius:11px;outline:none;font-size:13px;font-family:inherit;
+  transition:border-color .15s, box-shadow .15s;
+}
+.search input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #3b82f622}
+.search input::placeholder{color:#5c6577}
+button{
+  background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+  padding:8px 13px;border-radius:10px;cursor:pointer;font-size:12.5px;font-family:inherit;
+  white-space:nowrap;transition:background .15s,border-color .15s,transform .05s;
+}
+button:hover{background:#1d1d24;border-color:var(--line2)}
+button:active{transform:translateY(1px)}
+button.primary{
+  background:linear-gradient(135deg,#ff4b3e,#e0261c);border-color:#b91c14;font-weight:700;
+  box-shadow:0 4px 16px #ff3b3033;
+}
+button.primary:hover{background:linear-gradient(135deg,#ff6155,#f03a2f)}
+button.on{background:#17335a;border-color:var(--blue);color:#c9e0ff}
 button:disabled{opacity:.35;cursor:default}
-button:disabled:hover{background:#141416}
-.pgnav{display:flex;gap:4px;align-items:center;flex:0 0 auto}
-.pgnav button{padding:5px 8px}
-.pgnav .pg{color:var(--dim);font-size:12px;min-width:34px;text-align:center}
-.chips{display:flex;gap:4px;align-items:center;flex:1;min-width:0;overflow:hidden}
-.chip{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#0b0b0d;flex:0 0 auto}
-.chip .num{border:0;border-radius:0;padding:6px 9px;background:transparent;font-size:12px}
-.chip .num:hover{background:#1f1f23}
-.chip.filled .num{background:#12331f;color:#9ff3cf;font-weight:600}
-.chip.filled .num:hover{background:#1b4a2d}
-.chip.focused{outline:1px solid var(--blue)}
+button:disabled:hover{background:var(--panel2);border-color:var(--line)}
+.icon{padding:7px 10px;font-size:14px;line-height:1}
+.pgnav{
+  display:flex;gap:2px;align-items:center;background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;padding:2px;flex:0 0 auto;
+}
+.pgnav button{border:0;background:transparent;padding:5px 9px;border-radius:7px;font-size:11px}
+.pgnav button:not(:disabled):hover{background:#1d1d24}
+.pgnav .pg{color:var(--txt);font-size:12px;font-weight:600;min-width:32px;text-align:center}
+.chips{display:flex;gap:5px;align-items:center;flex:1;min-width:0;overflow:hidden}
+.chip{
+  display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;flex:0 0 auto;transition:border-color .15s;
+}
+.chip.filled{border-color:#1d3a2b}
+.chip.focused{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.chip .num{border:0;border-radius:0;padding:6px 9px;background:transparent;font-size:12px;font-weight:600}
+.chip.filled .num{color:#8ff0bc}
+.chip.filled .num:hover{background:#12301f}
 .chip.focused .num{background:var(--blue);color:#fff}
 .chip .x{border:0;border-radius:0;padding:6px 8px;background:transparent;color:#ff8d84;font-size:12px}
 .chip .x:hover{background:#3a1d1d}
-.chip .acc{color:#7ee2a8;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 5px 0 2px;pointer-events:none}
-.chip.empty .num{color:#5f697c;cursor:default}
+.chip.empty .num{color:#4d5565;cursor:default;font-weight:500}
 .chip.empty .num:hover{background:transparent}
-.seg{display:flex;gap:3px;align-items:center;color:var(--dim);font-size:12px;white-space:nowrap}
-.seg button{padding:5px 8px}
-.seg button.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
-select{background:#141416;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:5px 6px;font-size:12px;font-family:inherit;outline:none;cursor:pointer}
+.chip .acc{
+  color:#7fe0a8;font-size:10.5px;max-width:105px;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;padding:0 6px 0 0;pointer-events:none;
+}
+.ctrls{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.seg{
+  display:flex;gap:2px;align-items:center;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;padding:2px 4px 2px 8px;color:var(--dim);font-size:11.5px;white-space:nowrap;
+}
+.seg button{border:0;background:transparent;padding:4px 8px;border-radius:7px;font-size:12px}
+.seg button:hover{background:#1d1d24}
+.seg button.on{background:var(--blue);color:#fff;font-weight:600}
+select{
+  background:#111116;border:1px solid var(--line);color:var(--txt);border-radius:7px;
+  padding:4px 6px;font-size:12px;font-family:inherit;outline:none;cursor:pointer;margin-left:4px;
+}
 select:focus{border-color:var(--blue)}
-#toast{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);background:#111114;border:1px solid #2a2a30;color:#e7ecf3;padding:4px 12px;border-radius:8px;font-size:12px;opacity:0;transition:.2s;pointer-events:none;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#toast.show{opacity:1}
+#toast{
+  position:fixed;left:50%;bottom:5px;transform:translateX(-50%) translateY(6px);
+  background:#15151bee;border:1px solid #2f2f3a;color:#eef1f6;padding:5px 14px;border-radius:999px;
+  font-size:12px;opacity:0;transition:.2s;pointer-events:none;max-width:92vw;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 22px #00000088;
+  backdrop-filter:blur(6px);
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+body::after{
+  content:"";position:fixed;left:0;right:0;bottom:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,#ff3b30,#3b82f6 55%,#39d98a);opacity:.5;
+}
 </style>
 </head>
 <body>
 <div class="row">
-  <div class="brand">📺 YouTube Ko'p Ekran<span id="total">0 oyna</span></div>
-  <input type="text" id="url" placeholder="YouTube havolasi yoki qidiruv so'zi — Enter bosing (yangi oyna ochiladi)" autocomplete="off">
+  <div class="brand"><span class="logo">▶</span> YouTube Ko'p Ekran <span class="count" id="total">0 oyna</span></div>
+  <div class="search">
+    <input type="text" id="url" placeholder="YouTube havolasi yoki qidiruv so'zi — Enter bosing (yangi oyna ochiladi)" autocomplete="off">
+  </div>
   <button class="primary" id="add">＋ Oyna ochish</button>
 </div>
 <div class="row">
@@ -58,24 +123,28 @@ select:focus{border-color:var(--blue)}
     <button id="pgNext" title="Keyingi sahifa">▶</button>
   </div>
   <div class="chips" id="chips"></div>
-  <div class="seg" title="Kichik (fokuslanmagan) oynalar sifati — strim va videolar uchun">Sifat:
-    <select id="quality">
-      <option value="tiny">144p</option>
-      <option value="small">240p</option>
-      <option value="medium">360p</option>
-      <option value="large">480p</option>
-      <option value="hd720">720p</option>
-      <option value="hd1080">1080p</option>
-    </select>
+  <div class="ctrls">
+    <div class="seg" title="Kichik (fokuslanmagan) oynalar sifati — strim va videolar uchun">Sifat
+      <select id="quality">
+        <option value="tiny">144p</option>
+        <option value="small">240p</option>
+        <option value="medium">360p</option>
+        <option value="large">480p</option>
+        <option value="hd720">720p</option>
+        <option value="hd1080">1080p</option>
+      </select>
+    </div>
+    <div class="seg" title="Ustunlar soni">Ustun
+      <button data-cols="auto">Avto</button>
+      <button data-cols="2">2</button>
+      <button data-cols="3">3</button>
+      <button data-cols="4">4</button>
+    </div>
+    <button class="icon" id="reload" title="Joriy sahifadagi oynalarni yangilash">⟳</button>
+    <button class="icon" id="pauseAll" title="Joriy sahifadagi barcha videolarni pauza / davom">⏸</button>
+    <button class="icon" id="pin" title="Oyna doim yuqorida turadi">📌</button>
+    <button class="icon" id="fs" title="To'liq ekran">⛶</button>
   </div>
-  <div class="seg">Ustunlar:
-    <button data-cols="auto">Avto</button>
-    <button data-cols="2">2</button>
-    <button data-cols="3">3</button>
-    <button data-cols="4">4</button>
-  </div>
-  <button id="pin" title="Oyna doim yuqorida turadi">📌</button>
-  <button id="fs" title="To'liq ekran">⛶</button>
 </div>
 <div id="toast"></div>
 <script>
@@ -123,6 +192,9 @@ select:focus{border-color:var(--blue)}
   var pinBtn = document.getElementById("pin");
   pinBtn.addEventListener("click", function(){ ipc("pin"); });
   document.getElementById("fs").addEventListener("click", function(){ ipc("fullscreen"); });
+  document.getElementById("reload").addEventListener("click", function(){ ipc("reload"); });
+  var pauseAllBtn = document.getElementById("pauseAll");
+  pauseAllBtn.addEventListener("click", function(){ ipc("togglepause"); });
 
   window.__state = function(st){
     curPage = st.page || 1;
@@ -142,7 +214,7 @@ select:focus{border-color:var(--blue)}
       num.className = "num";
       num.textContent = "#" + s.n;
       if(filled){
-        num.title = (s.url || "") + (s.account ? " — Akkaunt: " + s.account : "") + " — kattalashtirish / kichraytirish";
+        num.title = (s.title ? s.title + " — " : "") + (s.url || "") + (s.account ? " — Akkaunt: " + s.account : "") + " — kattalashtirish / kichraytirish";
         num.addEventListener("click", function(){ ipc("focus " + s.n); });
       } else {
         num.title = "Bo'sh oyna";
@@ -172,6 +244,8 @@ select:focus{border-color:var(--blue)}
     });
     if(st.quality){ qualitySel.value = st.quality; }
     pinBtn.classList.toggle("on", !!st.pinned);
+    pauseAllBtn.classList.toggle("on", !!st.paused);
+    pauseAllBtn.textContent = st.paused ? "▶" : "⏸";
   };
 })();
 </script>
