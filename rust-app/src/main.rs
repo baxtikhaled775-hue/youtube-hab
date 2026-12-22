@@ -1,7 +1,8 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::mpsc;
 
 use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Position, Size},
@@ -9,7 +10,16 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Fullscreen, Window, WindowBuilder},
 };
-use wry::{NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Environment,
+    ICoreWebView2EnvironmentOptions,
+};
+use webview2_com::CreateCoreWebView2EnvironmentCompletedHandler;
+use windows::core::{HSTRING, PCWSTR};
+use wry::{
+    MemoryUsageLevel, NewWindowResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
+};
 
 /// Bir sahifada bir vaqtda faol bo'ladigan oynalar soni.
 /// Qolgan slotlar (sahifalar) faqat URL sifatida saqlanadi va sahifa
@@ -25,11 +35,10 @@ enum UserEvent {
     Account(usize, bool, String),
 }
 
-/// Faol (yaratilgan) oyna: WebView + o'zining alohida profili (Google akkaunt).
+/// Faol (yaratilgan) oyna. WebView2 umumiy muhitda ishlaydi,
+/// lekin har bir slot alohida profil nomiga ega (alohida Google akkaunt).
 struct SlotRuntime {
-    // Diqqat: maydonlar shu tartibda yopiladi — avval webview, keyin context.
     webview: WebView,
-    _context: WebContext, // WebView ishlashi uchun saqlanadi (alohida profil)
 }
 
 struct App {
@@ -42,11 +51,13 @@ struct App {
     fullscreen: bool,
     quality: String,                      // kichik oynalar sifati: tiny|small|medium|large|hd720|hd1080
     accounts: HashMap<usize, String>,     // slot indeksi -> ulangan Google akkaunt (nom/email)
+    env: ICoreWebView2Environment,        // barcha oynalar uchun bitta umumiy WebView2 muhiti
+    low_mem: HashSet<usize>,              // xotirasi "Low" rejimga o'tkazilgan (yashirin) slotlar
     proxy: EventLoopProxy<UserEvent>,     // sifat sozlash uchun kechiktirilgan vazifalar
 }
 
 impl App {
-    fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
+    fn new(proxy: EventLoopProxy<UserEvent>, env: ICoreWebView2Environment) -> Self {
         App {
             urls: Vec::new(),
             runtime: HashMap::new(),
@@ -57,6 +68,8 @@ impl App {
             fullscreen: false,
             quality: "small".to_string(), // standart: 240p
             accounts: HashMap::new(),
+            env,
+            low_mem: HashSet::new(),
             proxy,
         }
     }
@@ -311,16 +324,57 @@ fn toast_ui(toolbar: &WebView, msg: &str) {
     }
 }
 
-/* ---------- sahifadagi oynalarni faollashtirish / bo'shatish ---------- */
+/* ---------- umumiy WebView2 muhiti (bitta browser/GPU/network process) ---------- */
 
-fn create_slot(window: &Window, idx: usize, url: &str) -> Result<SlotRuntime, String> {
-    let profile_dir = exe_dir().join("profiles").join(format!("slot-{}", idx + 1));
-    let _ = fs::create_dir_all(&profile_dir);
+fn create_shared_environment() -> Result<ICoreWebView2Environment, String> {
+    let data_dir = exe_dir().join("profiles").join("shared");
+    let _ = fs::create_dir_all(&data_dir);
 
-    // Har bir slot — alohida profil: o'z cookie'lari, o'z Google akkaunti
-    let mut ctx = WebContext::new(Some(profile_dir));
+    let (tx, rx) = mpsc::channel::<Result<ICoreWebView2Environment, webview2_com::Error>>();
+    let options = webview2_com::CoreWebView2EnvironmentOptions::default();
+    let args = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+    unsafe {
+        options.set_additional_browser_arguments(args.to_string());
+        CreateCoreWebView2EnvironmentWithOptions(
+            PCWSTR::null(),
+            &HSTRING::from(data_dir.as_path()),
+            &ICoreWebView2EnvironmentOptions::from(options),
+            &CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
+                move |error_code, environment| {
+                    let result = (|| -> Result<ICoreWebView2Environment, webview2_com::Error> {
+                        error_code?;
+                        environment.ok_or_else(|| {
+                            webview2_com::Error::WindowsError(windows::core::Error::new(
+                                windows::core::HRESULT(0x80004003u32 as i32),
+                                "WebView2 muhiti yaratilmadi",
+                            ))
+                        })
+                    })();
+                    let _ = tx.send(result);
+                    Ok(())
+                },
+            )),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let inner = webview2_com::wait_with_pump(rx).map_err(|e| e.to_string())?;
+    inner.map_err(|e| e.to_string())
+}
 
-    let wv = WebViewBuilder::new_with_web_context(&mut ctx)
+/* ---------- oyna (slot) yaratish ---------- */
+
+fn create_slot(
+    window: &Window,
+    env: &ICoreWebView2Environment,
+    idx: usize,
+    url: &str,
+) -> Result<SlotRuntime, String> {
+    // Bitta umumiy environment + har bir slot uchun alohida profil nomi:
+    //   - browser, GPU, network processlar BIR MARTA ishlaydi (xotira tejaladi)
+    //   - cookie/localStorage/profile esa slot bo'yicha alohida (har birida o'z akkaunt)
+    let wv = WebViewBuilder::new()
+        .with_environment(env.clone())
+        .with_profile_name(format!("slot-{}", idx + 1))
         .with_url(url)
         .with_autoplay(true)
         .with_background_color((0, 0, 0, 255))
@@ -334,7 +388,7 @@ fn create_slot(window: &Window, idx: usize, url: &str) -> Result<SlotRuntime, St
         .build_as_child(window)
         .map_err(|e| e.to_string())?;
 
-    Ok(SlotRuntime { webview: wv, _context: ctx })
+    Ok(SlotRuntime { webview: wv })
 }
 
 /// Joriy sahifadagi hali yaratilmagan slotlarni yaratadi.
@@ -357,7 +411,7 @@ fn ensure_page_created(window: &Window, app: &mut App) {
     for i in start..end {
         if let Some(Some(url)) = app.urls.get(i).cloned() {
             if !app.runtime.contains_key(&i) {
-                match create_slot(window, i, &url) {
+                match create_slot(window, &app.env, i, &url) {
                     Ok(rt) => {
                         app.runtime.insert(i, rt);
                     }
@@ -497,7 +551,7 @@ fn auto_cols(n: usize) -> usize {
     }
 }
 
-fn relayout(window: &Window, toolbar: &WebView, app: &App) {
+fn relayout(window: &Window, toolbar: &WebView, app: &mut App) {
     let size = window.inner_size();
     let sf = window.scale_factor();
     let tb = ((TOOLBAR_H * sf).round() as u32).min(size.height);
@@ -509,57 +563,75 @@ fn relayout(window: &Window, toolbar: &WebView, app: &App) {
         .filter(|i| app.runtime.contains_key(i))
         .collect();
 
-    // Boshqa sahifalardagi oynalar yopilmaydi — faqat yashiriladi (ishlab turaveradi)
-    for (&i, rt) in app.runtime.iter() {
-        if i < start || i >= end {
-            let _ = rt.webview.set_visible(false);
+    // (slot, ko'rinadimi, bounds, xotira "Low" rejimdami)
+    let mut actions: Vec<(usize, bool, Option<Rect>, bool)> = Vec::new();
+    let in_focus = matches!(app.focused, Some(f) if active.contains(&f));
+
+    if in_focus {
+        let f = app.focused.unwrap();
+        // Kattalashtirilgan rejim: faqat fokusdagi oyna ko'rinadi, qolganlari
+        // yashiriladi va xotirasi "Low" rejimga o'tadi.
+        for &i in app.runtime.keys() {
+            if i == f {
+                actions.push((i, true, Some(rect(0, tb as i32, size.width, content_h)), false));
+            } else {
+                actions.push((i, false, None, true));
+            }
+        }
+    } else {
+        // Boshqa sahifalardagi oynalar yopilmaydi — yashiriladi, ishlab turadi
+        // va xotirasi "Low" rejimga o'tkaziladi.
+        for &i in app.runtime.keys() {
+            if i < start || i >= end {
+                actions.push((i, false, None, true));
+            }
+        }
+        let n = active.len();
+        if n > 0 && content_h > 0 {
+            let cols: usize = match app.cols.as_str() {
+                "2" => 2,
+                "3" => 3,
+                "4" => 4,
+                _ => auto_cols(n),
+            };
+            let cols = cols.min(n).max(1);
+            let rows = (n + cols - 1) / cols;
+            for (k, &i) in active.iter().enumerate() {
+                let c = k % cols;
+                let r = k / cols;
+                let x0 = (size.width as usize * c / cols) as i32;
+                let x1 = (size.width as usize * (c + 1) / cols) as i32;
+                let y0 = tb as i32 + (content_h as usize * r / rows) as i32;
+                let y1 = tb as i32 + (content_h as usize * (r + 1) / rows) as i32;
+                actions.push((
+                    i,
+                    true,
+                    Some(rect(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32)),
+                    false,
+                ));
+            }
         }
     }
 
-    // Bitta oyna kattalashtirilgan rejim
-    if let Some(f) = app.focused {
-        if active.contains(&f) {
-            for (&i, rt) in app.runtime.iter() {
-                if i == f {
-                    let _ = rt.webview.set_visible(true);
-                    let _ = rt.webview.set_bounds(rect(0, tb as i32, size.width, content_h));
+    for (i, vis, bounds, low) in actions {
+        if let Some(rt) = app.runtime.get(&i) {
+            let _ = rt.webview.set_visible(vis);
+            if let Some(b) = bounds {
+                let _ = rt.webview.set_bounds(b);
+            }
+            let was_low = app.low_mem.contains(&i);
+            if was_low != low {
+                let _ = rt.webview.set_memory_usage_level(if low {
+                    MemoryUsageLevel::Low
                 } else {
-                    let _ = rt.webview.set_visible(false);
+                    MemoryUsageLevel::Normal
+                });
+                if low {
+                    app.low_mem.insert(i);
+                } else {
+                    app.low_mem.remove(&i);
                 }
             }
-            return;
-        }
-    }
-
-    for &i in &active {
-        if let Some(rt) = app.runtime.get(&i) {
-            let _ = rt.webview.set_visible(true);
-        }
-    }
-
-    let n = active.len();
-    if n == 0 || content_h == 0 {
-        return;
-    }
-
-    let cols: usize = match app.cols.as_str() {
-        "2" => 2,
-        "3" => 3,
-        "4" => 4,
-        _ => auto_cols(n),
-    };
-    let cols = cols.min(n).max(1);
-    let rows = (n + cols - 1) / cols;
-
-    for (k, &i) in active.iter().enumerate() {
-        let c = k % cols;
-        let r = k / cols;
-        let x0 = (size.width as usize * c / cols) as i32;
-        let x1 = (size.width as usize * (c + 1) / cols) as i32;
-        let y0 = tb as i32 + (content_h as usize * r / rows) as i32;
-        let y1 = tb as i32 + (content_h as usize * (r + 1) / rows) as i32;
-        if let Some(rt) = app.runtime.get(&i) {
-            let _ = rt.webview.set_bounds(rect(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32));
         }
     }
 }
@@ -615,6 +687,7 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
                 if let Some(rt) = app.runtime.remove(&idx) {
                     drop(rt);
                 }
+                app.low_mem.remove(&idx);
                 app.urls[idx] = None;
                 while matches!(app.urls.last(), Some(None)) {
                     app.urls.pop();
@@ -693,10 +766,13 @@ fn main() {
         .build(&event_loop)
         .expect("Oynani yaratib bo'lmadi");
 
+    // Barcha oynalar uchun BITTA umumiy WebView2 muhiti (xotira tejash)
+    let env = create_shared_environment().expect("WebView2 muhitini yaratib bo'lmadi");
+
     let proxy = event_loop.create_proxy();
     let ipc_proxy = proxy.clone();
     let tick_proxy = proxy.clone();
-    let mut app = App::new(proxy);
+    let mut app = App::new(proxy, env.clone());
     load_config(&mut app);
 
     // Har 20 sekundda sifat cheklovini qayta qo'llaymiz — reklama, yangi video yoki
@@ -712,6 +788,8 @@ fn main() {
     let size = window.inner_size();
 
     let toolbar = WebViewBuilder::new()
+        .with_environment(env.clone())
+        .with_profile_name("launcher")
         .with_custom_protocol("ytapp".into(), move |_id, _req| {
             let body: Cow<'static, [u8]> = Cow::Owned(launcher_html.clone().into_bytes());
             http::Response::builder()
@@ -742,7 +820,7 @@ fn main() {
         }
         app.page = cur;
     }
-    relayout(&window, &toolbar, &app);
+    relayout(&window, &toolbar, &mut app);
     sync_ui(&toolbar, &app);
     app.schedule_quality();
 
@@ -759,7 +837,7 @@ fn main() {
                 event: WindowEvent::Resized(_),
                 ..
             } => {
-                relayout(&window, &toolbar, &app);
+                relayout(&window, &toolbar, &mut app);
             }
             Event::UserEvent(UserEvent::Cmd(msg)) => {
                 handle_cmd(&msg, &window, &toolbar, &mut app);

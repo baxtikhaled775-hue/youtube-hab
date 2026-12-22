@@ -5,15 +5,17 @@ Bir oynada **8 tagacha (va undan ko'p) YouTube oynasi** — har bir oyna alohida
 ## Nima qiladi
 
 - Bitta havola = bitta oyna. Bir xil havolani 2 marta qo'shsangiz ham 2 ta alohida oyna bo'ladi.
-- Har bir slot o'zining shaxsiy WebView2 profilida ishlaydi (`profiles/slot-N`) — shuning uchun har bir oynada o'z Google akkauntingiz bilan YouTube'ga kirishingiz mumkin. Akkauntlar slot raqamiga biriktiriladi va qayta ochganda ham saqlanadi.
+- Har bir slot o'zining shaxsiy WebView2 profilida ishlaydi (`profiles/shared/EBWebView/WV2Profile_slot-N`) — shuning uchun har bir oynada o'z Google akkauntingiz bilan YouTube'ga kirishingiz mumkin. Akkauntlar slot raqamiga biriktiriladi va qayta ochganda ham saqlanadi.
 - Havola o'rniga oddiy so'z yozsangiz — o'sha oynada YouTube qidiruv natijalari ochiladi (`youtube.com/results?search_query=...`).
 - Slotlar soni cheklanmagan: 10, 20, 30+ oyna qo'shish mumkin.
 - Tepadagi launcher panel: havola kiritish, oynalar ro'yxati (`#N` — kattalashtirish, `✕` — o'chirish), sahifalar (`◀ 1/4 ▶`), ustunlar soni, doim yuqorida, to'liq ekran.
 - `slot-1` ga qo'shilgan akkaunt `slot-2` dan mustaqil — onangiz, jiyanlaringiz, o'zingiz uchun alohida akkauntlar.
-- **Akkauntlar esdan chiqmaydi:** har bir slotning Google akkaunti `profiles/slot-N` da doimiy saqlanadi (ilova o'chib qayta ochilsa ham). Launcher'da slot yonida ulangan akkaunt nomi/emaili yashil nuqta bilan ko'rinib turadi va `slots.json` dagi `accounts` bo'limiga ham yoziladi. Oynani `✕` bilan o'chirsangiz ham profil o'chmaydi — shu slotga yangi havola qo'shsangiz avvalgi akkaunt bilan davom etadi.
+- **Akkauntlar esdan chiqmaydi:** har bir slotning Google akkaunti `profiles/shared/EBWebView/WV2Profile_slot-N` da doimiy saqlanadi (ilova o'chib qayta ochilsa ham). Launcher'da slot yonida ulangan akkaunt nomi/emaili yashil nuqta bilan ko'rinib turadi va `slots.json` dagi `accounts` bo'limiga ham yoziladi. Oynani `✕` bilan o'chirsangiz ham profil o'chmaydi — shu slotga yangi havola qo'shsangiz avvalgi akkaunt bilan davom etadi.
 
 ## Optimizatsiya (ko'p oyna uchun)
 
+- **Umumiy WebView2 muhiti:** barcha oynalar bitta browser/GPU/network processdan foydalanadi; har bir slot esa alohida profil nomiga ega (`profiles/shared/EBWebView/WV2Profile_slot-N`) — shuning uchun har bir oynada alohida Google akkaunt saqlanadi. O'lchov: **20 oyna 240p da ~1.7 GB RAM va 26 process** (avval alohida muhitlarda 12 GB va 157 process edi).
+- **Yashirin oynalarda xotira "Low":** boshqa sahifadagi yoki fokusda yashirilgan oynalar `MemoryUsageTargetLevel = Low` rejimga o'tadi (xotirasi siqiladi), lekin ishlab turaveradi; ko'rsatilganda yana `Normal` bo'ladi.
 - **Oynalar yopilmaydi:** har bir oyna ochilgach ilova yopilguncha ishlab turadi — sahifa almashtirilganda faqat ko'rinmas (yashirin) bo'ladi, xotira bo'shatish uchun yopilmaydi. 30 ta oyna ham bir vaqtda ishlay oladi.
 - **Sahifalash:** ekranda qulay bo'lishi uchun har sahifada 8 ta oyna ko'rinadi (`◀ 1/4 ▶`). Boshqa sahifadagi oynalar birinchi marta o'sha sahifa ochilganda yaratiladi, keyin doim ishlab turaveradi (qayta yuklanmaydi).
 - **Fokusda avtomatik pauza:** biror oynani kattalashtirsangiz (`#N`), boshqa barcha oynalardagi videolar `video.pause()` orqali to'xtatiladi va yashiriladi. Kichraytirganda avval ijro etilayotgan videolar o'zi davom etadi.
