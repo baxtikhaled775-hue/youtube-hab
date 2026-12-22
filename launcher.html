@@ -14,10 +14,11 @@ body{
   background:
     radial-gradient(1100px 260px at 18% -60%, #16305a66, transparent 65%),
     radial-gradient(900px 220px at 85% -70%, #5a163066, transparent 65%),
-    var(--bg);
+    #050507;
+  background-attachment:fixed;
   color:var(--txt);
   font:13px/1.45 system-ui,"Segoe UI",Roboto,Arial,sans-serif;
-  display:flex;flex-direction:column;justify-content:center;gap:9px;
+  display:flex;flex-direction:column;justify-content:flex-start;gap:9px;
   padding:10px 14px;overflow:hidden;user-select:none;
 }
 .row{display:flex;align-items:center;gap:8px;min-width:0}
@@ -95,8 +96,8 @@ select{
 }
 select:focus{border-color:var(--blue)}
 #toast{
-  position:fixed;left:50%;bottom:5px;transform:translateX(-50%) translateY(6px);
-  background:#15151bee;border:1px solid #2f2f3a;color:#eef1f6;padding:5px 14px;border-radius:999px;
+  position:fixed;left:50%;top:86px;transform:translateX(-50%) translateY(-4px);z-index:50;
+  background:#1b1b22ee;border:1px solid #34343f;color:#eef1f6;padding:5px 14px;border-radius:999px;
   font-size:12px;opacity:0;transition:.2s;pointer-events:none;max-width:92vw;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 22px #00000088;
   backdrop-filter:blur(6px);
@@ -149,7 +150,16 @@ body::after{
 <div id="toast"></div>
 <script>
 (function(){
-  var ipc = function(m){ if(window.ipc && window.ipc.postMessage) window.ipc.postMessage(m); };
+  if(!(window.ipc && window.ipc.postMessage)){
+    document.body.innerHTML = '<div style="margin:auto;max-width:640px;text-align:center;font-size:14px;color:#cfd6e4;line-height:1.8">' +
+      '<div style="font-size:44px;margin-bottom:8px">📺</div>' +
+      '<b style="font-size:18px">Bu — launcher sahifasi (ilovaning ichki paneli)</b><br>' +
+      'Uni brauzerda emas, <b>YT-Kop-Ekran.exe</b> ni ishga tushirib oching.<br>' +
+      '<span style="color:#8a93a6">Fayl: D:\\mylive my company\\damper\\multi-youtube\\YT-Kop-Ekran.exe<br>Desktopdagi «YouTube Ko\'p Ekran» yorlig\'idan ham ochish mumkin</span>' +
+      '</div>';
+    return;
+  }
+  var ipc = function(m){ window.ipc.postMessage(m); };
   var urlInput = document.getElementById("url");
   var chipsEl = document.getElementById("chips");
   var toastEl = document.getElementById("toast");

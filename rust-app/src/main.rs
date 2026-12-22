@@ -592,7 +592,9 @@ fn relayout(window: &Window, toolbar: &WebView, app: &mut App) {
     let size = window.inner_size();
     let sf = window.scale_factor();
     let tb = ((TOOLBAR_H * sf).round() as u32).min(size.height);
-    let _ = toolbar.set_bounds(rect(0, 0, size.width, tb));
+    // Launcher webview butun oynani qoplaydi — bo'sh joy ham doim qora bo'ladi
+    // (oynalar esa uning ustiga, tb dan pastga joylashtiriladi).
+    let _ = toolbar.set_bounds(rect(0, 0, size.width, size.height));
 
     let content_h = size.height.saturating_sub(tb);
     let (start, end) = app.page_bounds(app.page);
@@ -871,7 +873,7 @@ fn main() {
         })
         .with_theme(Theme::Dark)
         .with_background_color((0, 0, 0, 255))
-        .with_bounds(rect(0, 0, size.width, (TOOLBAR_H * window.scale_factor()).round() as u32))
+        .with_bounds(rect(0, 0, size.width, size.height))
         .build_as_child(&window)
         .expect("Launcher panelini yaratib bo'lmadi");
 
