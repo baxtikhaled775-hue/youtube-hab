@@ -18,6 +18,11 @@ button:hover{background:#1f1f23}
 button.primary{background:#ff3b30;border-color:#c62b22;font-weight:600}
 button.primary:hover{background:#ff5147}
 button.on{background:#1d3a5f;border-color:var(--blue);color:#bfdcff}
+button:disabled{opacity:.35;cursor:default}
+button:disabled:hover{background:#141416}
+.pgnav{display:flex;gap:4px;align-items:center;flex:0 0 auto}
+.pgnav button{padding:5px 8px}
+.pgnav .pg{color:var(--dim);font-size:12px;min-width:34px;text-align:center}
 .chips{display:flex;gap:4px;align-items:center;flex:1;min-width:0;overflow:hidden}
 .chip{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#0b0b0d;flex:0 0 auto}
 .chip .num{border:0;border-radius:0;padding:6px 9px;background:transparent;font-size:12px}
@@ -39,11 +44,16 @@ button.on{background:#1d3a5f;border-color:var(--blue);color:#bfdcff}
 </head>
 <body>
 <div class="row">
-  <div class="brand">📺 YouTube Ko'p Ekran</div>
+  <div class="brand">📺 YouTube Ko'p Ekran<span id="total">0 oyna</span></div>
   <input type="text" id="url" placeholder="YouTube havolasi yoki qidiruv so'zi — Enter bosing (yangi oyna ochiladi)" autocomplete="off">
   <button class="primary" id="add">＋ Oyna ochish</button>
 </div>
 <div class="row">
+  <div class="pgnav" id="pgnav" style="display:none">
+    <button id="pgPrev" title="Oldingi sahifa">◀</button>
+    <span class="pg" id="pgText">1/1</span>
+    <button id="pgNext" title="Keyingi sahifa">▶</button>
+  </div>
   <div class="chips" id="chips"></div>
   <div class="seg">Ustunlar:
     <button data-cols="auto">Avto</button>
@@ -62,6 +72,12 @@ button.on{background:#1d3a5f;border-color:var(--blue);color:#bfdcff}
   var chipsEl = document.getElementById("chips");
   var toastEl = document.getElementById("toast");
   var toastTimer;
+  var pgnav = document.getElementById("pgnav");
+  var pgText = document.getElementById("pgText");
+  var pgPrev = document.getElementById("pgPrev");
+  var pgNext = document.getElementById("pgNext");
+  var totalEl = document.getElementById("total");
+  var curPage = 1, curPages = 1;
 
   window.__toast = function(msg){
     toastEl.textContent = msg;
@@ -82,6 +98,9 @@ button.on{background:#1d3a5f;border-color:var(--blue);color:#bfdcff}
     if(e.key === "Enter"){ e.preventDefault(); sendAdd(); }
   });
 
+  pgPrev.addEventListener("click", function(){ if(curPage > 1) ipc("page " + (curPage - 2)); });
+  pgNext.addEventListener("click", function(){ if(curPage < curPages) ipc("page " + curPage); });
+
   var colsBtns = document.querySelectorAll("[data-cols]");
   colsBtns.forEach(function(b){
     b.addEventListener("click", function(){ ipc("cols " + b.getAttribute("data-cols")); });
@@ -91,6 +110,14 @@ button.on{background:#1d3a5f;border-color:var(--blue);color:#bfdcff}
   document.getElementById("fs").addEventListener("click", function(){ ipc("fullscreen"); });
 
   window.__state = function(st){
+    curPage = st.page || 1;
+    curPages = st.pages || 1;
+    pgnav.style.display = curPages > 1 ? "" : "none";
+    pgText.textContent = curPage + "/" + curPages;
+    pgPrev.disabled = curPage <= 1;
+    pgNext.disabled = curPage >= curPages;
+    totalEl.textContent = (st.total || 0) + " oyna" + (curPages > 1 ? " · " + curPages + " sahifa" : "");
+
     chipsEl.innerHTML = "";
     (st.slots || []).forEach(function(s){
       var div = document.createElement("div");

@@ -7,8 +7,15 @@ Bir oynada **8 tagacha (va undan ko'p) YouTube oynasi** — har bir oyna alohida
 - Bitta havola = bitta oyna. Bir xil havolani 2 marta qo'shsangiz ham 2 ta alohida oyna bo'ladi.
 - Har bir slot o'zining shaxsiy WebView2 profilida ishlaydi (`profiles/slot-N`) — shuning uchun har bir oynada o'z Google akkauntingiz bilan YouTube'ga kirishingiz mumkin. Akkauntlar slot raqamiga biriktiriladi va qayta ochganda ham saqlanadi.
 - Havola o'rniga oddiy so'z yozsangiz — o'sha oynada YouTube qidiruv natijalari ochiladi (`youtube.com/results?search_query=...`).
-- Tepadagi launcher panel: havola kiritish, oynalar ro'yxati (`#1`–`#8` — kattalashtirish, `✕` — o'chirish), ustunlar soni, doim yuqorida, to'liq ekran.
+- Slotlar soni cheklanmagan: 10, 20, 30+ oyna qo'shish mumkin.
+- Tepadagi launcher panel: havola kiritish, oynalar ro'yxati (`#N` — kattalashtirish, `✕` — o'chirish), sahifalar (`◀ 1/4 ▶`), ustunlar soni, doim yuqorida, to'liq ekran.
 - `slot-1` ga qo'shilgan akkaunt `slot-2` dan mustaqil — onangiz, jiyanlaringiz, o'zingiz uchun alohida akkauntlar.
+
+## Optimizatsiya (ko'p oyna uchun)
+
+- **Sahifalash:** bir vaqtda ko'pi bilan 8 ta faol WebView ishlaydi (joriy sahifa). Boshqa sahifalardagi oynalar URL sifatida saqlanadi, sahifa ochilganda yaratiladi va eski sahifa oynalari yopilib xotira bo'shatiladi. Shu hisobiga 30 ta oyna ham qotmaydi.
+- **Fokusda avtomatik pauza:** biror oynani kattalashtirsangiz (`#N`), boshqa barcha oynalardagi videolar `video.pause()` orqali to'xtatiladi va yashiriladi. Kichraytirganda avval ijro etilayotgan videolar o'zi davom etadi.
+- **Sifat cheklovi:** kichik kataklardagi videolar 240p (`small`) da ijro etiladi — CPU/GPU va trafik tejaladi. Kattalashtirilgan oynada sifat maksimal (`hd1080`) bo'ladi.
 
 ## Ishga tushirish
 

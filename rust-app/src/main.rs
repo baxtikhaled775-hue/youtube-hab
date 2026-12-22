@@ -1,41 +1,88 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
 use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Position, Size},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Fullscreen, Window, WindowBuilder},
 };
 use wry::{NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
 
-const SLOT_COUNT: usize = 8;
+/// Bir sahifada bir vaqtda faol bo'ladigan oynalar soni.
+/// Qolgan slotlar (sahifalar) faqat URL sifatida saqlanadi va sahifa
+/// ochilganda yaratiladi — shu hisobiga 10, 20, 30+ oyna ham qotmaydi.
+const PER_PAGE: usize = 8;
 const TOOLBAR_H: f64 = 108.0; // logical piksel
 
 #[derive(Debug)]
 enum UserEvent {
     Cmd(String),
+    ApplyQuality,
 }
 
-struct Slot {
-    url: Option<String>,
-    webview: Option<WebView>,
-    context: Option<WebContext>, // WebView ishlashi uchun saqlanadi (alohida profil)
-}
-
-impl Slot {
-    fn empty() -> Self {
-        Slot { url: None, webview: None, context: None }
-    }
+/// Faol (yaratilgan) oyna: WebView + o'zining alohida profili (Google akkaunt).
+struct SlotRuntime {
+    // Diqqat: maydonlar shu tartibda yopiladi — avval webview, keyin context.
+    webview: WebView,
+    _context: WebContext, // WebView ishlashi uchun saqlanadi (alohida profil)
 }
 
 struct App {
-    slots: Vec<Slot>,
-    cols: String, // "auto" | "2" | "3" | "4"
-    focused: Option<usize>,
+    urls: Vec<Option<String>>,            // slot indeksi -> URL (bo'sh = None)
+    runtime: HashMap<usize, SlotRuntime>, // faqat joriy sahifadagi faol oynalar
+    page: usize,                          // joriy sahifa (0-based)
+    cols: String,                         // "auto" | "2" | "3" | "4"
+    focused: Option<usize>,               // kattalashtirilgan slot indeksi
     pinned: bool,
     fullscreen: bool,
+    proxy: EventLoopProxy<UserEvent>,     // sifat sozlash uchun kechiktirilgan vazifalar
+}
+
+impl App {
+    fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
+        App {
+            urls: Vec::new(),
+            runtime: HashMap::new(),
+            page: 0,
+            cols: "auto".to_string(),
+            focused: None,
+            pinned: false,
+            fullscreen: false,
+            proxy,
+        }
+    }
+
+    /// Sahifa yuklangach video sifatini qayta sozlash uchun bir necha marta signal yuboramiz.
+    fn schedule_quality(&self) {
+        for ms in [3000u64, 7000, 13000] {
+            let p = self.proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                let _ = p.send_event(UserEvent::ApplyQuality);
+            });
+        }
+    }
+
+    fn pages(&self) -> usize {
+        ((self.urls.len() + PER_PAGE - 1) / PER_PAGE).max(1)
+    }
+
+    fn page_bounds(&self, page: usize) -> (usize, usize) {
+        let start = page * PER_PAGE;
+        let end = (start + PER_PAGE).min(self.urls.len());
+        (start, end)
+    }
+
+    fn slot_url(&self, idx: usize) -> Option<&str> {
+        self.urls.get(idx).and_then(|u| u.as_deref())
+    }
+
+    fn filled_count(&self) -> usize {
+        self.urls.iter().filter(|u| u.is_some()).count()
+    }
 }
 
 fn exe_dir() -> PathBuf {
@@ -149,49 +196,61 @@ fn load_config(app: &mut App) {
                     app.cols = c.to_string();
                 }
             }
+            if let Some(p) = v.get("page").and_then(|p| p.as_u64()) {
+                app.page = p as usize;
+            }
             if let Some(arr) = v.get("slots").and_then(|a| a.as_array()) {
-                for (i, item) in arr.iter().take(SLOT_COUNT).enumerate() {
-                    if let Some(u) = item.as_str() {
-                        app.slots[i].url = Some(u.to_string());
-                    }
+                app.urls = arr
+                    .iter()
+                    .map(|item| item.as_str().map(|s| s.to_string()))
+                    .collect();
+                // oxiridagi bo'sh slotlarni tashlaymiz
+                while matches!(app.urls.last(), Some(None)) {
+                    app.urls.pop();
                 }
             }
         }
     }
+    let maxp = app.pages().saturating_sub(1);
+    if app.page > maxp {
+        app.page = maxp;
+    }
 }
 
 fn save_config(app: &App) {
-    let arr: Vec<serde_json::Value> = app
-        .slots
+    let slots: Vec<serde_json::Value> = app
+        .urls
         .iter()
-        .map(|s| match &s.url {
+        .map(|u| match u {
             Some(u) => serde_json::Value::String(u.clone()),
             None => serde_json::Value::Null,
         })
         .collect();
-    let v = serde_json::json!({ "cols": app.cols, "slots": arr });
+    let v = serde_json::json!({ "cols": app.cols, "page": app.page, "slots": slots });
     let _ = fs::write(config_path(), v.to_string());
 }
 
 /* ---------- launcher paneli bilan aloqa ---------- */
 
 fn sync_ui(toolbar: &WebView, app: &App) {
-    let slots: Vec<serde_json::Value> = app
-        .slots
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            serde_json::json!({
-                "n": i + 1,
-                "url": s.url,
-                "focused": app.focused == Some(i)
-            })
-        })
-        .collect();
+    let start = app.page * PER_PAGE;
+    let mut slots = Vec::new();
+    for j in 0..PER_PAGE {
+        let idx = start + j;
+        let url = app.slot_url(idx);
+        slots.push(serde_json::json!({
+            "n": idx + 1,
+            "url": url,
+            "focused": app.focused == Some(idx),
+        }));
+    }
     let state = serde_json::json!({
+        "page": app.page + 1,
+        "pages": app.pages(),
         "slots": slots,
         "cols": app.cols,
-        "pinned": app.pinned
+        "pinned": app.pinned,
+        "total": app.filled_count(),
     });
     let js = format!("window.__state && window.__state({});", state);
     let _ = toolbar.evaluate_script(&js);
@@ -204,14 +263,9 @@ fn toast_ui(toolbar: &WebView, msg: &str) {
     }
 }
 
-/* ---------- oyna (slot) yaratish ---------- */
+/* ---------- sahifadagi oynalarni faollashtirish / bo'shatish ---------- */
 
-fn create_slot_webview(
-    window: &Window,
-    app: &mut App,
-    idx: usize,
-    url: &str,
-) -> Result<(), String> {
+fn create_slot(window: &Window, idx: usize, url: &str) -> Result<SlotRuntime, String> {
     let profile_dir = exe_dir().join("profiles").join(format!("slot-{}", idx + 1));
     let _ = fs::create_dir_all(&profile_dir);
 
@@ -222,6 +276,7 @@ fn create_slot_webview(
         .with_url(url)
         .with_autoplay(true)
         .with_background_color((0, 0, 0, 255))
+        .with_bounds(rect(0, 0, 16, 16))
         .with_new_window_req_handler(|url, _features| {
             if url.starts_with("http://") || url.starts_with("https://") {
                 open_in_browser(&url);
@@ -231,13 +286,110 @@ fn create_slot_webview(
         .build_as_child(window)
         .map_err(|e| e.to_string())?;
 
-    app.slots[idx].url = Some(url.to_string());
-    app.slots[idx].webview = Some(wv);
-    app.slots[idx].context = Some(ctx);
-    Ok(())
+    Ok(SlotRuntime { webview: wv, _context: ctx })
+}
+
+/// Joriy sahifadagi slotlarni faollashtiradi, boshqa sahifalardagilarni bo'shatadi.
+fn activate_page(window: &Window, app: &mut App) {
+    let (start, end) = app.page_bounds(app.page);
+
+    // 1) Sahifadan tashqaridagi yoki bo'shatilgan oynalarni yopamiz
+    let keys: Vec<usize> = app.runtime.keys().cloned().collect();
+    for k in keys {
+        let in_page = k >= start && k < end;
+        let has_url = matches!(app.urls.get(k), Some(Some(_)));
+        if !in_page || !has_url {
+            if let Some(rt) = app.runtime.remove(&k) {
+                drop(rt);
+            }
+        }
+    }
+
+    // 2) Sahifadagi yetishmayotgan oynalarni yaratamiz
+    for i in start..end {
+        if let Some(Some(url)) = app.urls.get(i).cloned() {
+            if !app.runtime.contains_key(&i) {
+                match create_slot(window, i, &url) {
+                    Ok(rt) => {
+                        app.runtime.insert(i, rt);
+                    }
+                    Err(e) => eprintln!("slot {} ochilmadi: {}", i + 1, e),
+                }
+            }
+        }
+    }
+}
+
+/* ---------- videolarni pauza/resume qilish (fokus rejimi optimizatsiyasi) ---------- */
+
+const JS_PAUSE: &str = "(function(){document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.setAttribute('data-ytg-was','1');try{v.pause();}catch(e){}}});})();";
+const JS_RESUME: &str = "(function(){document.querySelectorAll('video').forEach(function(v){if(v.getAttribute('data-ytg-was')==='1'){v.removeAttribute('data-ytg-was');try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}});})();";
+
+// Kichik oynalarda 240p — CPU/GPU va internet yengillashadi
+const JS_QUALITY_LOW: &str = "(function(){var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange){try{p.setPlaybackQualityRange('small');p.setPlaybackQuality('small');}catch(e){}}})();";
+// Kattalashtirilgan (fokus) oynada — maksimal sifat
+const JS_QUALITY_HIGH: &str = "(function(){var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange){try{p.setPlaybackQualityRange('highres');p.setPlaybackQuality('hd1080');}catch(e){}}})();";
+
+fn apply_quality(app: &App) {
+    for (&i, rt) in app.runtime.iter() {
+        let js = if app.focused == Some(i) {
+            JS_QUALITY_HIGH
+        } else {
+            JS_QUALITY_LOW
+        };
+        let _ = rt.webview.evaluate_script(js);
+    }
+}
+
+/// Fokusni bekor qiladi va avval pauza qilingan videolarni davom ettiradi.
+fn clear_focus(app: &mut App) {
+    if let Some(f) = app.focused.take() {
+        for (&k, rt) in app.runtime.iter() {
+            if k != f {
+                let _ = rt.webview.evaluate_script(JS_RESUME);
+            }
+        }
+    }
+}
+
+fn toggle_focus(app: &mut App, window: &Window, toolbar: &WebView, idx: usize) {
+    if !app.runtime.contains_key(&idx) {
+        return;
+    }
+    if app.focused == Some(idx) {
+        clear_focus(app);
+    } else {
+        // Boshqa barcha oynalardagi videolarni pauza qilamiz — CPU/GPU yengillashadi
+        let others: Vec<usize> = app
+            .runtime
+            .keys()
+            .cloned()
+            .filter(|&k| k != idx)
+            .collect();
+        for k in others {
+            if let Some(rt) = app.runtime.get(&k) {
+                let _ = rt.webview.evaluate_script(JS_PAUSE);
+            }
+        }
+        app.focused = Some(idx);
+    }
+    apply_quality(app);
+    relayout(window, toolbar, app);
+    sync_ui(toolbar, app);
 }
 
 /* ---------- joylashuv (grid) ---------- */
+
+fn auto_cols(n: usize) -> usize {
+    match n {
+        0 | 1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 2,
+        5 | 6 => 3,
+        _ => 4,
+    }
+}
 
 fn relayout(window: &Window, toolbar: &WebView, app: &App) {
     let size = window.inner_size();
@@ -246,28 +398,31 @@ fn relayout(window: &Window, toolbar: &WebView, app: &App) {
     let _ = toolbar.set_bounds(rect(0, 0, size.width, tb));
 
     let content_h = size.height.saturating_sub(tb);
-    let active: Vec<usize> = (0..SLOT_COUNT)
-        .filter(|&i| app.slots[i].webview.is_some())
+    let (start, end) = app.page_bounds(app.page);
+    let active: Vec<usize> = (start..end)
+        .filter(|i| app.runtime.contains_key(i))
         .collect();
 
     // Bitta oyna kattalashtirilgan rejim
     if let Some(f) = app.focused {
-        for &i in &active {
-            if let Some(wv) = &app.slots[i].webview {
-                if i == f {
-                    let _ = wv.set_visible(true);
-                    let _ = wv.set_bounds(rect(0, tb as i32, size.width, content_h));
-                } else {
-                    let _ = wv.set_visible(false);
+        if active.contains(&f) {
+            for &i in &active {
+                if let Some(rt) = app.runtime.get(&i) {
+                    if i == f {
+                        let _ = rt.webview.set_visible(true);
+                        let _ = rt.webview.set_bounds(rect(0, tb as i32, size.width, content_h));
+                    } else {
+                        let _ = rt.webview.set_visible(false);
+                    }
                 }
             }
+            return;
         }
-        return;
     }
 
     for &i in &active {
-        if let Some(wv) = &app.slots[i].webview {
-            let _ = wv.set_visible(true);
+        if let Some(rt) = app.runtime.get(&i) {
+            let _ = rt.webview.set_visible(true);
         }
     }
 
@@ -280,14 +435,7 @@ fn relayout(window: &Window, toolbar: &WebView, app: &App) {
         "2" => 2,
         "3" => 3,
         "4" => 4,
-        _ => match n {
-            1 => 1,
-            2 => 2,
-            3 => 3,
-            4 => 2,
-            5 | 6 => 3,
-            _ => 4,
-        },
+        _ => auto_cols(n),
     };
     let cols = cols.min(n).max(1);
     let rows = (n + cols - 1) / cols;
@@ -299,8 +447,8 @@ fn relayout(window: &Window, toolbar: &WebView, app: &App) {
         let x1 = (size.width as usize * (c + 1) / cols) as i32;
         let y0 = tb as i32 + (content_h as usize * r / rows) as i32;
         let y1 = tb as i32 + (content_h as usize * (r + 1) / rows) as i32;
-        if let Some(wv) = &app.slots[i].webview {
-            let _ = wv.set_bounds(rect(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32));
+        if let Some(rt) = app.runtime.get(&i) {
+            let _ = rt.webview.set_bounds(rect(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32));
         }
     }
 }
@@ -315,42 +463,78 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
         if url.is_empty() {
             return;
         }
-        let free = (0..SLOT_COUNT).find(|&i| app.slots[i].webview.is_none());
-        match free {
-            Some(idx) => match create_slot_webview(window, app, idx, &url) {
-                Ok(()) => {
-                    save_config(app);
-                    relayout(window, toolbar, app);
-                    sync_ui(toolbar, app);
-                    toast_ui(toolbar, &format!("Oyna #{} ochildi — Google akkauntni shu oynada kiriting", idx + 1));
-                }
-                Err(e) => toast_ui(toolbar, &format!("Oynani ochib bo'lmadi: {}", e)),
-            },
-            None => toast_ui(toolbar, "8 ta oyna to'la — avval bittasini ✕ bilan o'chiring"),
+        // Birinchi bo'sh slot; bo'lmasa — yangi slot qo'shamiz (cheksiz)
+        let idx = match app.urls.iter().position(|u| u.is_none()) {
+            Some(i) => i,
+            None => {
+                app.urls.push(None);
+                app.urls.len() - 1
+            }
+        };
+        app.urls[idx] = Some(url);
+
+        let target_page = idx / PER_PAGE;
+        clear_focus(app);
+        if target_page != app.page {
+            app.page = target_page;
         }
+
+        activate_page(window, app);
+        relayout(window, toolbar, app);
+        save_config(app);
+        sync_ui(toolbar, app);
+        app.schedule_quality();
+        toast_ui(
+            toolbar,
+            &format!("Oyna #{} ochildi — Google akkauntni shu oynada kiriting", idx + 1),
+        );
     } else if let Some(rest) = msg.strip_prefix("remove ") {
         let n: usize = rest.trim().parse().unwrap_or(0);
-        if (1..=SLOT_COUNT).contains(&n) {
+        if n >= 1 {
             let idx = n - 1;
-            app.slots[idx].webview = None; // webview avval yopiladi
-            app.slots[idx].context = None; // keyin profil konteksti
-            app.slots[idx].url = None;
-            if app.focused == Some(idx) {
-                app.focused = None;
+            if idx < app.urls.len() && app.urls[idx].is_some() {
+                if app.focused == Some(idx) {
+                    app.focused = None;
+                    for (&k, rt) in app.runtime.iter() {
+                        if k != idx {
+                            let _ = rt.webview.evaluate_script(JS_RESUME);
+                        }
+                    }
+                }
+                if let Some(rt) = app.runtime.remove(&idx) {
+                    drop(rt);
+                }
+                app.urls[idx] = None;
+                while matches!(app.urls.last(), Some(None)) {
+                    app.urls.pop();
+                }
+                let maxp = app.pages().saturating_sub(1);
+                if app.page > maxp {
+                    app.page = maxp;
+                }
+                activate_page(window, app);
+                relayout(window, toolbar, app);
+                save_config(app);
+                sync_ui(toolbar, app);
             }
-            save_config(app);
-            relayout(window, toolbar, app);
-            sync_ui(toolbar, app);
         }
     } else if let Some(rest) = msg.strip_prefix("focus ") {
         let n: usize = rest.trim().parse().unwrap_or(0);
-        if (1..=SLOT_COUNT).contains(&n) {
-            let idx = n - 1;
-            if app.slots[idx].webview.is_some() {
-                app.focused = if app.focused == Some(idx) { None } else { Some(idx) };
-                relayout(window, toolbar, app);
-                sync_ui(toolbar, app);
-            }
+        if n >= 1 {
+            toggle_focus(app, window, toolbar, n - 1);
+        }
+    } else if let Some(rest) = msg.strip_prefix("page ") {
+        let p: usize = rest.trim().parse().unwrap_or(0);
+        let maxp = app.pages().saturating_sub(1);
+        let p = p.min(maxp);
+        if p != app.page {
+            clear_focus(app);
+            app.page = p;
+            activate_page(window, app);
+            relayout(window, toolbar, app);
+            save_config(app);
+            sync_ui(toolbar, app);
+            app.schedule_quality();
         }
     } else if let Some(rest) = msg.strip_prefix("cols ") {
         let v = rest.trim();
@@ -379,22 +563,17 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
 
     let window = WindowBuilder::new()
-        .with_title("YouTube Ko'p Ekran — 8 ta oyna, har biri alohida akkaunt")
+        .with_title("YouTube Ko'p Ekran — har oynada alohida Google akkaunt")
         .with_inner_size(LogicalSize::new(1440.0, 900.0))
         .with_min_inner_size(LogicalSize::new(800.0, 500.0))
         .build(&event_loop)
         .expect("Oynani yaratib bo'lmadi");
 
-    let mut app = App {
-        slots: (0..SLOT_COUNT).map(|_| Slot::empty()).collect(),
-        cols: "auto".to_string(),
-        focused: None,
-        pinned: false,
-        fullscreen: false,
-    };
+    let proxy = event_loop.create_proxy();
+    let ipc_proxy = proxy.clone();
+    let mut app = App::new(proxy);
     load_config(&mut app);
 
-    let proxy = event_loop.create_proxy();
     let launcher_html = load_launcher_html();
     let size = window.inner_size();
 
@@ -409,25 +588,18 @@ fn main() {
         })
         .with_url("ytapp://localhost/index.html")
         .with_ipc_handler(move |req| {
-            let _ = proxy.send_event(UserEvent::Cmd(req.body().clone()));
+            let _ = ipc_proxy.send_event(UserEvent::Cmd(req.body().clone()));
         })
         .with_background_color((0, 0, 0, 255))
         .with_bounds(rect(0, 0, size.width, (TOOLBAR_H * window.scale_factor()).round() as u32))
         .build_as_child(&window)
         .expect("Launcher panelini yaratib bo'lmadi");
 
-    // Saqlangan oynalarni qayta ochish
-    for i in 0..SLOT_COUNT {
-        if let Some(url) = app.slots[i].url.clone() {
-            if let Err(e) = create_slot_webview(&window, &mut app, i, &url) {
-                app.slots[i].url = None;
-                eprintln!("slot {} ochilmadi: {}", i + 1, e);
-            }
-        }
-    }
-
+    // Faqat joriy sahifadagi saqlangan oynalarni ochamiz (boshqalari — keyin)
+    activate_page(&window, &mut app);
     relayout(&window, &toolbar, &app);
     sync_ui(&toolbar, &app);
+    app.schedule_quality();
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -446,6 +618,9 @@ fn main() {
             }
             Event::UserEvent(UserEvent::Cmd(msg)) => {
                 handle_cmd(&msg, &window, &toolbar, &mut app);
+            }
+            Event::UserEvent(UserEvent::ApplyQuality) => {
+                apply_quality(&app);
             }
             _ => {}
         }
