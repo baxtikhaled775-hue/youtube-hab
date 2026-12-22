@@ -8,3 +8,6 @@ profiles/
 # Mahalliy sozlamalar
 slots.json
 *.log
+
+# Tarqatish uchun arxivlar
+*.zip
