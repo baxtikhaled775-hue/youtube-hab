@@ -33,6 +33,7 @@ button:disabled:hover{background:#141416}
 .chip.focused .num{background:var(--blue);color:#fff}
 .chip .x{border:0;border-radius:0;padding:6px 8px;background:transparent;color:#ff8d84;font-size:12px}
 .chip .x:hover{background:#3a1d1d}
+.chip .acc{color:#7ee2a8;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 5px 0 2px;pointer-events:none}
 .chip.empty .num{color:#5f697c;cursor:default}
 .chip.empty .num:hover{background:transparent}
 .seg{display:flex;gap:3px;align-items:center;color:var(--dim);font-size:12px;white-space:nowrap}
@@ -141,13 +142,21 @@ select:focus{border-color:var(--blue)}
       num.className = "num";
       num.textContent = "#" + s.n;
       if(filled){
-        num.title = (s.url || "") + " — kattalashtirish / kichraytirish";
+        num.title = (s.url || "") + (s.account ? " — Akkaunt: " + s.account : "") + " — kattalashtirish / kichraytirish";
         num.addEventListener("click", function(){ ipc("focus " + s.n); });
       } else {
         num.title = "Bo'sh oyna";
         num.disabled = true;
       }
       div.appendChild(num);
+      if(filled && s.account){
+        var acc = document.createElement("span");
+        acc.className = "acc";
+        var al = String(s.account);
+        acc.textContent = "● " + (al.length > 18 ? al.slice(0, 17) + "…" : al);
+        acc.title = "Ulangan Google akkaunt: " + al;
+        div.appendChild(acc);
+      }
       if(filled){
         var x = document.createElement("button");
         x.className = "x";

@@ -21,6 +21,8 @@ const TOOLBAR_H: f64 = 108.0; // logical piksel
 enum UserEvent {
     Cmd(String),
     ApplyQuality,
+    /// Slotdagi akkaunt holati: (slot indeksi, kirganmi, nom/email)
+    Account(usize, bool, String),
 }
 
 /// Faol (yaratilgan) oyna: WebView + o'zining alohida profili (Google akkaunt).
@@ -32,13 +34,14 @@ struct SlotRuntime {
 
 struct App {
     urls: Vec<Option<String>>,            // slot indeksi -> URL (bo'sh = None)
-    runtime: HashMap<usize, SlotRuntime>, // faqat joriy sahifadagi faol oynalar
+    runtime: HashMap<usize, SlotRuntime>, // faol oynalar (sahifa almashganda yopilmaydi)
     page: usize,                          // joriy sahifa (0-based)
     cols: String,                         // "auto" | "2" | "3" | "4"
     focused: Option<usize>,               // kattalashtirilgan slot indeksi
     pinned: bool,
     fullscreen: bool,
     quality: String,                      // kichik oynalar sifati: tiny|small|medium|large|hd720|hd1080
+    accounts: HashMap<usize, String>,     // slot indeksi -> ulangan Google akkaunt (nom/email)
     proxy: EventLoopProxy<UserEvent>,     // sifat sozlash uchun kechiktirilgan vazifalar
 }
 
@@ -53,6 +56,7 @@ impl App {
             pinned: false,
             fullscreen: false,
             quality: "small".to_string(), // standart: 240p
+            accounts: HashMap::new(),
             proxy,
         }
     }
@@ -216,6 +220,15 @@ fn load_config(app: &mut App) {
                     app.urls.pop();
                 }
             }
+            if let Some(acc) = v.get("accounts").and_then(|a| a.as_object()) {
+                for (k, val) in acc.iter() {
+                    if let (Ok(idx), Some(label)) = (k.parse::<usize>(), val.as_str()) {
+                        if !label.is_empty() {
+                            app.accounts.insert(idx, label.to_string());
+                        }
+                    }
+                }
+            }
         }
     }
     let maxp = app.pages().saturating_sub(1);
@@ -233,11 +246,16 @@ fn save_config(app: &App) {
             None => serde_json::Value::Null,
         })
         .collect();
+    let mut accounts = serde_json::Map::new();
+    for (idx, label) in app.accounts.iter() {
+        accounts.insert((idx + 1).to_string(), serde_json::Value::String(label.clone()));
+    }
     let v = serde_json::json!({
         "cols": app.cols,
         "page": app.page,
         "quality": app.quality,
-        "slots": slots
+        "slots": slots,
+        "accounts": accounts
     });
     let _ = fs::write(config_path(), v.to_string());
 }
@@ -270,6 +288,7 @@ fn sync_ui(toolbar: &WebView, app: &App) {
             "n": idx + 1,
             "url": url,
             "focused": app.focused == Some(idx),
+            "account": app.accounts.get(&idx),
         }));
     }
     let state = serde_json::json!({
@@ -374,6 +393,57 @@ fn apply_quality(app: &App) {
             &low_js
         };
         let _ = rt.webview.evaluate_script(js);
+    }
+}
+
+/* ---------- akkauntni aniqlash (launcherda ko'rsatish va eslab qolish) ---------- */
+
+const JS_ACCOUNT: &str = "(function(){try{var logged=false;try{logged=!!(window.ytcfg&&window.ytcfg.get&&window.ytcfg.get('LOGGED_IN'));}catch(e){}var label='';var b=document.getElementById('avatar-btn');if(b){label=b.getAttribute('aria-label')||b.title||'';}if(!label){var img=document.querySelector('ytd-topbar-menu-button-renderer img');if(img){label=img.getAttribute('alt')||'';}}if(!label){var m=document.querySelector('ytd-topbar-menu-button-renderer');if(m){label=m.getAttribute('aria-label')||'';}}if(label){logged=true;}return {logged:logged,label:label};}catch(e){return {logged:false,label:''};}})()";
+
+fn check_accounts(app: &App) {
+    for (&i, rt) in app.runtime.iter() {
+        let proxy = app.proxy.clone();
+        let _ = rt.webview.evaluate_script_with_callback(JS_ACCOUNT, move |res| {
+            let v: serde_json::Value = serde_json::from_str(&res).unwrap_or(serde_json::Value::Null);
+            let logged = v.get("logged").and_then(|b| b.as_bool()).unwrap_or(false);
+            let label = v
+                .get("label")
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .to_string();
+            let _ = proxy.send_event(UserEvent::Account(i, logged, label));
+        });
+    }
+}
+
+/// Akkaunt holati yangilanganda: xotirada saqlaymiz, slots.json ga yozamiz.
+fn handle_account(app: &mut App, toolbar: &WebView, idx: usize, logged: bool, label: String) {
+    let new_label = if logged {
+        let mut l = label.trim().to_string();
+        if let Some(rest) = l.strip_prefix("Google Account:") {
+            l = rest.trim().to_string();
+        }
+        if l.is_empty() {
+            "YouTube akkaunt".to_string()
+        } else {
+            l
+        }
+    } else {
+        String::new()
+    };
+
+    let changed = if new_label.is_empty() {
+        app.accounts.remove(&idx).is_some()
+    } else if app.accounts.get(&idx).map(|s| s.as_str()) != Some(new_label.as_str()) {
+        app.accounts.insert(idx, new_label);
+        true
+    } else {
+        false
+    };
+
+    if changed {
+        save_config(app);
+        sync_ui(toolbar, app);
     }
 }
 
@@ -662,6 +732,16 @@ fn main() {
     // Joriy sahifadagi saqlangan oynalarni ochamiz; boshqa sahifalar
     // birinchi marta ochilganda yaratiladi va keyin doim ishlab turadi.
     ensure_page_created(&window, &mut app);
+    // --all bayrog'i: barcha sahifalardagi oynalarni darhol yaratadi
+    if std::env::args().any(|a| a == "--all") {
+        let pages = app.pages();
+        let cur = app.page;
+        for p in 0..pages {
+            app.page = p;
+            ensure_page_created(&window, &mut app);
+        }
+        app.page = cur;
+    }
     relayout(&window, &toolbar, &app);
     sync_ui(&toolbar, &app);
     app.schedule_quality();
@@ -686,6 +766,10 @@ fn main() {
             }
             Event::UserEvent(UserEvent::ApplyQuality) => {
                 apply_quality(&app);
+                check_accounts(&app);
+            }
+            Event::UserEvent(UserEvent::Account(idx, logged, label)) => {
+                handle_account(&mut app, &toolbar, idx, logged, label);
             }
             _ => {}
         }

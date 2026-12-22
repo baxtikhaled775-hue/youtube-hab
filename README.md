@@ -10,6 +10,7 @@ Bir oynada **8 tagacha (va undan ko'p) YouTube oynasi** — har bir oyna alohida
 - Slotlar soni cheklanmagan: 10, 20, 30+ oyna qo'shish mumkin.
 - Tepadagi launcher panel: havola kiritish, oynalar ro'yxati (`#N` — kattalashtirish, `✕` — o'chirish), sahifalar (`◀ 1/4 ▶`), ustunlar soni, doim yuqorida, to'liq ekran.
 - `slot-1` ga qo'shilgan akkaunt `slot-2` dan mustaqil — onangiz, jiyanlaringiz, o'zingiz uchun alohida akkauntlar.
+- **Akkauntlar esdan chiqmaydi:** har bir slotning Google akkaunti `profiles/slot-N` da doimiy saqlanadi (ilova o'chib qayta ochilsa ham). Launcher'da slot yonida ulangan akkaunt nomi/emaili yashil nuqta bilan ko'rinib turadi va `slots.json` dagi `accounts` bo'limiga ham yoziladi. Oynani `✕` bilan o'chirsangiz ham profil o'chmaydi — shu slotga yangi havola qo'shsangiz avvalgi akkaunt bilan davom etadi.
 
 ## Optimizatsiya (ko'p oyna uchun)
 
@@ -21,6 +22,8 @@ Bir oynada **8 tagacha (va undan ko'p) YouTube oynasi** — har bir oyna alohida
 ## Ishga tushirish
 
 `YT-Kop-Ekran.exe` ni ikki marta bosing.
+
+- `YT-Kop-Ekran.exe --all` — barcha sahifalardagi oynalarni darhol ochadi (o'lchov/sinov uchun; 20 oyna 240p da ~12 GB RAM oladi).
 
 - Birinchi marta: Node/Rust kerak emas — exe tayyor.
 - Sozlamalar exe yonidagi `slots.json` da, profillar `profiles/` papkasida saqlanadi.
