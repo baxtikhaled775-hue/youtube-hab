@@ -38,6 +38,8 @@ button:disabled:hover{background:#141416}
 .seg{display:flex;gap:3px;align-items:center;color:var(--dim);font-size:12px;white-space:nowrap}
 .seg button{padding:5px 8px}
 .seg button.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+select{background:#141416;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:5px 6px;font-size:12px;font-family:inherit;outline:none;cursor:pointer}
+select:focus{border-color:var(--blue)}
 #toast{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);background:#111114;border:1px solid #2a2a30;color:#e7ecf3;padding:4px 12px;border-radius:8px;font-size:12px;opacity:0;transition:.2s;pointer-events:none;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast.show{opacity:1}
 </style>
@@ -55,6 +57,16 @@ button:disabled:hover{background:#141416}
     <button id="pgNext" title="Keyingi sahifa">▶</button>
   </div>
   <div class="chips" id="chips"></div>
+  <div class="seg" title="Kichik (fokuslanmagan) oynalar sifati — strim va videolar uchun">Sifat:
+    <select id="quality">
+      <option value="tiny">144p</option>
+      <option value="small">240p</option>
+      <option value="medium">360p</option>
+      <option value="large">480p</option>
+      <option value="hd720">720p</option>
+      <option value="hd1080">1080p</option>
+    </select>
+  </div>
   <div class="seg">Ustunlar:
     <button data-cols="auto">Avto</button>
     <button data-cols="2">2</button>
@@ -105,6 +117,8 @@ button:disabled:hover{background:#141416}
   colsBtns.forEach(function(b){
     b.addEventListener("click", function(){ ipc("cols " + b.getAttribute("data-cols")); });
   });
+  var qualitySel = document.getElementById("quality");
+  qualitySel.addEventListener("change", function(){ ipc("quality " + qualitySel.value); });
   var pinBtn = document.getElementById("pin");
   pinBtn.addEventListener("click", function(){ ipc("pin"); });
   document.getElementById("fs").addEventListener("click", function(){ ipc("fullscreen"); });
@@ -147,6 +161,7 @@ button:disabled:hover{background:#141416}
     colsBtns.forEach(function(b){
       b.classList.toggle("on", b.getAttribute("data-cols") === st.cols);
     });
+    if(st.quality){ qualitySel.value = st.quality; }
     pinBtn.classList.toggle("on", !!st.pinned);
   };
 })();

@@ -13,9 +13,10 @@ Bir oynada **8 tagacha (va undan ko'p) YouTube oynasi** — har bir oyna alohida
 
 ## Optimizatsiya (ko'p oyna uchun)
 
-- **Sahifalash:** bir vaqtda ko'pi bilan 8 ta faol WebView ishlaydi (joriy sahifa). Boshqa sahifalardagi oynalar URL sifatida saqlanadi, sahifa ochilganda yaratiladi va eski sahifa oynalari yopilib xotira bo'shatiladi. Shu hisobiga 30 ta oyna ham qotmaydi.
+- **Oynalar yopilmaydi:** har bir oyna ochilgach ilova yopilguncha ishlab turadi — sahifa almashtirilganda faqat ko'rinmas (yashirin) bo'ladi, xotira bo'shatish uchun yopilmaydi. 30 ta oyna ham bir vaqtda ishlay oladi.
+- **Sahifalash:** ekranda qulay bo'lishi uchun har sahifada 8 ta oyna ko'rinadi (`◀ 1/4 ▶`). Boshqa sahifadagi oynalar birinchi marta o'sha sahifa ochilganda yaratiladi, keyin doim ishlab turaveradi (qayta yuklanmaydi).
 - **Fokusda avtomatik pauza:** biror oynani kattalashtirsangiz (`#N`), boshqa barcha oynalardagi videolar `video.pause()` orqali to'xtatiladi va yashiriladi. Kichraytirganda avval ijro etilayotgan videolar o'zi davom etadi.
-- **Sifat cheklovi:** kichik kataklardagi videolar 240p (`small`) da ijro etiladi — CPU/GPU va trafik tejaladi. Kattalashtirilgan oynada sifat maksimal (`hd1080`) bo'ladi.
+- **Sifat cheklovi:** kichik oynalardagi videolar sozlamada tanlangan sifatda (standart **240p**) ijro etiladi — strim va oddiy videolar uchun bir xil. Sifat launcher panelidagi "Sifat" tanlagichidan o'zgartiriladi (144p–1080p). Har 20 sekundda qayta qo'llanadi (reklama/yangi videodan keyin ham). Kattalashtirilgan oynada sifat maksimal (`hd1080`) bo'ladi.
 
 ## Ishga tushirish
 

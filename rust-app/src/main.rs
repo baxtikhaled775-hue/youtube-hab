@@ -38,6 +38,7 @@ struct App {
     focused: Option<usize>,               // kattalashtirilgan slot indeksi
     pinned: bool,
     fullscreen: bool,
+    quality: String,                      // kichik oynalar sifati: tiny|small|medium|large|hd720|hd1080
     proxy: EventLoopProxy<UserEvent>,     // sifat sozlash uchun kechiktirilgan vazifalar
 }
 
@@ -51,6 +52,7 @@ impl App {
             focused: None,
             pinned: false,
             fullscreen: false,
+            quality: "small".to_string(), // standart: 240p
             proxy,
         }
     }
@@ -199,6 +201,11 @@ fn load_config(app: &mut App) {
             if let Some(p) = v.get("page").and_then(|p| p.as_u64()) {
                 app.page = p as usize;
             }
+            if let Some(q) = v.get("quality").and_then(|q| q.as_str()) {
+                if is_valid_quality(q) {
+                    app.quality = q.to_string();
+                }
+            }
             if let Some(arr) = v.get("slots").and_then(|a| a.as_array()) {
                 app.urls = arr
                     .iter()
@@ -226,8 +233,29 @@ fn save_config(app: &App) {
             None => serde_json::Value::Null,
         })
         .collect();
-    let v = serde_json::json!({ "cols": app.cols, "page": app.page, "slots": slots });
+    let v = serde_json::json!({
+        "cols": app.cols,
+        "page": app.page,
+        "quality": app.quality,
+        "slots": slots
+    });
     let _ = fs::write(config_path(), v.to_string());
+}
+
+fn is_valid_quality(q: &str) -> bool {
+    matches!(q, "tiny" | "small" | "medium" | "large" | "hd720" | "hd1080")
+}
+
+fn quality_label(q: &str) -> &'static str {
+    match q {
+        "tiny" => "144p",
+        "small" => "240p",
+        "medium" => "360p",
+        "large" => "480p",
+        "hd720" => "720p",
+        "hd1080" => "1080p",
+        _ => "240p",
+    }
 }
 
 /* ---------- launcher paneli bilan aloqa ---------- */
@@ -251,6 +279,7 @@ fn sync_ui(toolbar: &WebView, app: &App) {
         "cols": app.cols,
         "pinned": app.pinned,
         "total": app.filled_count(),
+        "quality": app.quality,
     });
     let js = format!("window.__state && window.__state({});", state);
     let _ = toolbar.evaluate_script(&js);
@@ -289,23 +318,23 @@ fn create_slot(window: &Window, idx: usize, url: &str) -> Result<SlotRuntime, St
     Ok(SlotRuntime { webview: wv, _context: ctx })
 }
 
-/// Joriy sahifadagi slotlarni faollashtiradi, boshqa sahifalardagilarni bo'shatadi.
-fn activate_page(window: &Window, app: &mut App) {
+/// Joriy sahifadagi hali yaratilmagan slotlarni yaratadi.
+/// Muhim: boshqa sahifalardagi oynalar YOPILMAYDI — ular ishlab turaveradi
+/// (faqat ko'rinmas bo'ladi). Oyna faqat foydalanuvchi ✕ bosganda yopiladi.
+fn ensure_page_created(window: &Window, app: &mut App) {
     let (start, end) = app.page_bounds(app.page);
 
-    // 1) Sahifadan tashqaridagi yoki bo'shatilgan oynalarni yopamiz
+    // URL olib tashlangan bo'lsa (xavfsizlik uchun) — tozalab qo'yamiz
     let keys: Vec<usize> = app.runtime.keys().cloned().collect();
     for k in keys {
-        let in_page = k >= start && k < end;
-        let has_url = matches!(app.urls.get(k), Some(Some(_)));
-        if !in_page || !has_url {
+        if !matches!(app.urls.get(k), Some(Some(_))) {
             if let Some(rt) = app.runtime.remove(&k) {
                 drop(rt);
             }
         }
     }
 
-    // 2) Sahifadagi yetishmayotgan oynalarni yaratamiz
+    // Sahifadagi hali yaratilmagan oynalarni yaratamiz
     for i in start..end {
         if let Some(Some(url)) = app.urls.get(i).cloned() {
             if !app.runtime.contains_key(&i) {
@@ -325,17 +354,24 @@ fn activate_page(window: &Window, app: &mut App) {
 const JS_PAUSE: &str = "(function(){document.querySelectorAll('video').forEach(function(v){if(!v.paused){v.setAttribute('data-ytg-was','1');try{v.pause();}catch(e){}}});})();";
 const JS_RESUME: &str = "(function(){document.querySelectorAll('video').forEach(function(v){if(v.getAttribute('data-ytg-was')==='1'){v.removeAttribute('data-ytg-was');try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}});})();";
 
-// Kichik oynalarda 240p — CPU/GPU va internet yengillashadi
-const JS_QUALITY_LOW: &str = "(function(){var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange){try{p.setPlaybackQualityRange('small');p.setPlaybackQuality('small');}catch(e){}}})();";
 // Kattalashtirilgan (fokus) oynada — maksimal sifat
 const JS_QUALITY_HIGH: &str = "(function(){var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange){try{p.setPlaybackQualityRange('highres');p.setPlaybackQuality('hd1080');}catch(e){}}})();";
 
+/// Kichik oynalar uchun sifat cheklovi (strim va oddiy videolar uchun bir xil ishlaydi).
+fn js_quality_for(q: &str) -> String {
+    format!(
+        "(function(){{var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange){{try{{p.setPlaybackQualityRange('{q}');p.setPlaybackQuality('{q}');}}catch(e){{}}}}}})();",
+        q = q
+    )
+}
+
 fn apply_quality(app: &App) {
+    let low_js = js_quality_for(&app.quality);
     for (&i, rt) in app.runtime.iter() {
-        let js = if app.focused == Some(i) {
+        let js: &str = if app.focused == Some(i) {
             JS_QUALITY_HIGH
         } else {
-            JS_QUALITY_LOW
+            &low_js
         };
         let _ = rt.webview.evaluate_script(js);
     }
@@ -403,17 +439,22 @@ fn relayout(window: &Window, toolbar: &WebView, app: &App) {
         .filter(|i| app.runtime.contains_key(i))
         .collect();
 
+    // Boshqa sahifalardagi oynalar yopilmaydi — faqat yashiriladi (ishlab turaveradi)
+    for (&i, rt) in app.runtime.iter() {
+        if i < start || i >= end {
+            let _ = rt.webview.set_visible(false);
+        }
+    }
+
     // Bitta oyna kattalashtirilgan rejim
     if let Some(f) = app.focused {
         if active.contains(&f) {
-            for &i in &active {
-                if let Some(rt) = app.runtime.get(&i) {
-                    if i == f {
-                        let _ = rt.webview.set_visible(true);
-                        let _ = rt.webview.set_bounds(rect(0, tb as i32, size.width, content_h));
-                    } else {
-                        let _ = rt.webview.set_visible(false);
-                    }
+            for (&i, rt) in app.runtime.iter() {
+                if i == f {
+                    let _ = rt.webview.set_visible(true);
+                    let _ = rt.webview.set_bounds(rect(0, tb as i32, size.width, content_h));
+                } else {
+                    let _ = rt.webview.set_visible(false);
                 }
             }
             return;
@@ -479,7 +520,7 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
             app.page = target_page;
         }
 
-        activate_page(window, app);
+        ensure_page_created(window, app);
         relayout(window, toolbar, app);
         save_config(app);
         sync_ui(toolbar, app);
@@ -512,7 +553,7 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
                 if app.page > maxp {
                     app.page = maxp;
                 }
-                activate_page(window, app);
+                ensure_page_created(window, app);
                 relayout(window, toolbar, app);
                 save_config(app);
                 sync_ui(toolbar, app);
@@ -530,7 +571,7 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
         if p != app.page {
             clear_focus(app);
             app.page = p;
-            activate_page(window, app);
+            ensure_page_created(window, app);
             relayout(window, toolbar, app);
             save_config(app);
             sync_ui(toolbar, app);
@@ -543,6 +584,19 @@ fn handle_cmd(msg: &str, window: &Window, toolbar: &WebView, app: &mut App) {
             save_config(app);
             relayout(window, toolbar, app);
             sync_ui(toolbar, app);
+        }
+    } else if let Some(rest) = msg.strip_prefix("quality ") {
+        let q = rest.trim();
+        if is_valid_quality(q) {
+            app.quality = q.to_string();
+            save_config(app);
+            apply_quality(app);
+            app.schedule_quality();
+            sync_ui(toolbar, app);
+            toast_ui(
+                toolbar,
+                &format!("Kichik oynalar sifati: {} (strim va videolar)", quality_label(q)),
+            );
         }
     } else if msg == "pin" {
         app.pinned = !app.pinned;
@@ -571,8 +625,18 @@ fn main() {
 
     let proxy = event_loop.create_proxy();
     let ipc_proxy = proxy.clone();
+    let tick_proxy = proxy.clone();
     let mut app = App::new(proxy);
     load_config(&mut app);
+
+    // Har 20 sekundda sifat cheklovini qayta qo'llaymiz — reklama, yangi video yoki
+    // strim qayta ulanganda YouTube sifatni "auto"ga qaytarib yuborishi mumkin.
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        if tick_proxy.send_event(UserEvent::ApplyQuality).is_err() {
+            break;
+        }
+    });
 
     let launcher_html = load_launcher_html();
     let size = window.inner_size();
@@ -595,8 +659,9 @@ fn main() {
         .build_as_child(&window)
         .expect("Launcher panelini yaratib bo'lmadi");
 
-    // Faqat joriy sahifadagi saqlangan oynalarni ochamiz (boshqalari — keyin)
-    activate_page(&window, &mut app);
+    // Joriy sahifadagi saqlangan oynalarni ochamiz; boshqa sahifalar
+    // birinchi marta ochilganda yaratiladi va keyin doim ishlab turadi.
+    ensure_page_created(&window, &mut app);
     relayout(&window, &toolbar, &app);
     sync_ui(&toolbar, &app);
     app.schedule_quality();
