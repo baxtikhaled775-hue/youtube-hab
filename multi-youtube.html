@@ -31,6 +31,7 @@ main{padding:14px}
 .grid{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:10px;align-items:start}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
 .tile.focused{order:-1;grid-column:1/-1;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.grid.has-focus .tile:not(.focused){display:none}
 .frame{position:relative;background:#000;aspect-ratio:16/9}
 .tile.focused .frame{aspect-ratio:auto;height:min(66vh,560px)}
 .frame iframe{position:absolute;inset:0;width:100%!important;height:100%!important;border:0;display:block}
@@ -376,19 +377,73 @@ function toggleMute(e){
   }
 }
 
-function toggleFocus(key){
-  var on = false;
-  entries.forEach(function(o){
-    if(o.tile.classList.contains("focused")) on = (o.item.key === key);
-    o.tile.classList.remove("focused");
-  });
-  if(!on){
-    var e = entries.get(key);
-    if(e){
-      e.tile.classList.add("focused");
-      e.tile.scrollIntoView({ block: "nearest", behavior: "smooth" });
+/* ---------- sifat va fokus optimizatsiyasi ---------- */
+
+var focusResume = [];
+
+// Kichik oynalarda 240p (CPU/GPU tejaladi), fokusdagi oynada maksimal sifat
+function applyQuality(e){
+  if(!e || !e.player) return;
+  try{
+    var focused = e.tile.classList.contains("focused");
+    if(e.player.setPlaybackQualityRange){
+      e.player.setPlaybackQualityRange(focused ? "highres" : "small");
     }
+    if(e.player.setPlaybackQuality){
+      e.player.setPlaybackQuality(focused ? "hd1080" : "small");
+    }
+  }catch(err){}
+}
+
+function applyAllQuality(){
+  entries.forEach(applyQuality);
+}
+
+setInterval(applyAllQuality, 10000);
+
+function enterFocus(e){
+  // Boshqa ijro etilayotgan oynalarni pauza qilamiz va eslab qolamiz
+  entries.forEach(function(o){
+    if(o === e) return;
+    var playing = false;
+    try{
+      playing = o.player ? (o.player.getPlayerState() === 1) : !!o.litePlaying;
+    }catch(err){}
+    if(playing){
+      pauseEntry(o);
+      if(focusResume.indexOf(o.item.key) < 0) focusResume.push(o.item.key);
+    }
+  });
+  var idx = focusResume.indexOf(e.item.key);
+  if(idx >= 0){
+    focusResume.splice(idx, 1);
+    playEntry(e, true);
   }
+  e.tile.classList.add("focused");
+  grid.classList.add("has-focus");
+  e.tile.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  applyAllQuality();
+}
+
+function exitFocus(){
+  entries.forEach(function(o){ o.tile.classList.remove("focused"); });
+  grid.classList.remove("has-focus");
+  if(focusResume.length){
+    focusResume.forEach(function(k){
+      var o = entries.get(k);
+      if(o) playEntry(o, true);
+    });
+    focusResume = [];
+  }
+  applyAllQuality();
+}
+
+function toggleFocus(key){
+  var e = entries.get(key);
+  if(!e) return;
+  if(e.tile.classList.contains("focused")){ exitFocus(); return; }
+  entries.forEach(function(o){ o.tile.classList.remove("focused"); });
+  enterFocus(e);
 }
 
 function removeItem(key){
@@ -464,13 +519,14 @@ function initPlayer(it){
         if(ph) ph.style.display = "none";
         refreshTitle(e);
         updateMute(e);
+        applyQuality(e);
         if(e.pendingPlay){ e.pendingPlay = false; doPlay(e, true); }
       },
       onStateChange: function(ev){
         var s = ev.data;
         e.tile.classList.toggle("playing", s === 1);
         e.tile.querySelector('[data-act="pp"]').textContent = (s === 1 || s === 3) ? "⏸" : "▶";
-        if(s === 1){ e.everPlayed = true; e.expected = false; refreshTitle(e); }
+        if(s === 1){ e.everPlayed = true; e.expected = false; refreshTitle(e); applyQuality(e); }
         if(s === 0 && e.item.list) refreshTitle(e);   // playlistda keyingi video
       },
       onError: function(ev){
@@ -664,7 +720,7 @@ document.addEventListener("keydown", function(ev){
   if(ev.ctrlKey || ev.metaKey || ev.altKey) return;
 
   if(ev.key === "Escape"){
-    entries.forEach(function(o){ o.tile.classList.remove("focused"); });
+    exitFocus();
     return;
   }
   if(/^[1-9]$/.test(ev.key)){
