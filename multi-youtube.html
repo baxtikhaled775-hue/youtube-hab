@@ -347,7 +347,13 @@ function doPlay(e, forceMute){
 
 function togglePlay(e){
   if(e.iframe){ if(e.litePlaying) pauseEntry(e); else playEntry(e, false); return; }
-  if(!e.player){ toast("Video hali tayyor emas"); return; }
+  if(!e.player){
+    ensurePlayer(e);
+    if(e.iframe){ setTimeout(function(){ playEntry(e, false); }, 800); return; }
+    if(e.player){ e.pendingPlay = true; return; }
+    toast("Video hali tayyor emas");
+    return;
+  }
   var s = -9;
   try{ s = e.player.getPlayerState(); }catch(err){}
   if(s === 1 || s === 3){ e.expected = false; e.player.pauseVideo(); }
@@ -449,6 +455,7 @@ function toggleFocus(key){
 function removeItem(key){
   var e = entries.get(key);
   if(e){
+    if(tileObs){ try{ tileObs.unobserve(e.tile); }catch(err){} }
     try{ e.player && e.player.destroy(); }catch(err){}
     e.tile.remove();
   }
@@ -459,9 +466,45 @@ function removeItem(key){
 
 /* ---------- katak va player ---------- */
 
+/* ---------- ko'rinish bo'yicha optimizatsiya (IntersectionObserver) ---------- */
+
+var tileObs = ("IntersectionObserver" in window) ? new IntersectionObserver(function(list){
+  list.forEach(function(item){
+    var key = item.target.getAttribute("data-key");
+    var e = entries.get(key);
+    if(!e) return;
+    if(item.isIntersecting){
+      e.visible = true;
+      ensurePlayer(e);
+      if(autoPlayOnVisible){
+        var st = -9;
+        try{ st = e.player ? e.player.getPlayerState() : -9; }catch(err){}
+        if(st !== 1 && st !== 3){
+          ensurePlayer(e);
+          if(e.player || e.iframe) playEntry(e, true);
+        }
+      }
+    } else {
+      e.visible = false;
+      var playing = false;
+      try{ playing = e.player ? (e.player.getPlayerState() === 1) : !!e.litePlaying; }catch(err){}
+      if(playing) pauseEntry(e);
+    }
+  });
+}, { threshold: 0.15 }) : null;
+
+var autoPlayOnVisible = false;
+
+function ensurePlayer(e){
+  if(!e || e.player || e.iframe) return;
+  if(!apiReady && mode !== "lite") return;
+  initPlayer(e.item);
+}
+
 function createTile(it){
   var tile = document.createElement("div");
   tile.className = "tile";
+  tile.setAttribute("data-key", it.key);
   tile.innerHTML =
     '<div class="frame">' +
       '<div class="ph">YouTube yuklanmoqda…</div>' +
@@ -482,7 +525,7 @@ function createTile(it){
   grid.appendChild(tile);
 
   var e = { item: it, tile: tile, player: null, muted: false, expected: false,
-            everPlayed: false, pendingPlay: false };
+            everPlayed: false, pendingPlay: false, visible: false };
   entries.set(it.key, e);
 
   tile.addEventListener("click", function(ev){
@@ -496,7 +539,19 @@ function createTile(it){
     else if(act === "del"){ removeItem(it.key); render(); }
   });
 
-  if(apiReady || mode === "lite") initPlayer(it);
+  // Player faqat oyna ekranga ko'ringanda yaratiladi (20 oyna ham birdan yuklanmasin)
+  var ph = tile.querySelector(".ph");
+  if(ph){
+    ph.style.cursor = "pointer";
+    ph.textContent = "▶ — yuklash / ijro etish uchun bosing";
+    ph.addEventListener("click", function(){
+      ensurePlayer(e);
+      if(e.iframe){ setTimeout(function(){ playEntry(e, false); }, 800); return; }
+      if(e.player){ e.pendingPlay = true; return; }
+    });
+  }
+  if(tileObs){ tileObs.observe(tile); }
+  else { e.visible = true; ensurePlayer(e); }
   return e;
 }
 
@@ -670,15 +725,19 @@ Array.prototype.forEach.call(document.querySelectorAll("[data-cols]"), function(
 
 $("#playAll").addEventListener("click", function(){
   if(!entries.size){ toast("Avval video qo'shing"); return; }
+  autoPlayOnVisible = true;
   entries.forEach(function(e){
+    if(e.visible === false) return; // faqat ko'rinib turgan oynalar
+    ensurePlayer(e);
     if(e.iframe){ playEntry(e, true); return; }
     if(!e.player){ e.pendingPlay = true; return; }
     playEntry(e, true);
   });
-  toast("Barchasi ovozsiz boshlandi — kerakli katakning 🔊 tugmasini bosing", 4500);
+  toast("Ko'rinib turgan oynalar boshlandi (ovozsiz) — pastga tushsangiz keyingilari o'zi boshlanadi", 4500);
 });
 
 $("#pauseAll").addEventListener("click", function(){
+  autoPlayOnVisible = false;
   entries.forEach(pauseEntry);
 });
 
@@ -749,13 +808,13 @@ document.addEventListener("keydown", function(ev){
 
 whenYtReady(function(){
   apiReady = true;
-  state.items.forEach(initPlayer);
+  entries.forEach(function(e){ if(e.visible) ensurePlayer(e); });
 });
 
 setTimeout(function(){
   if(!apiReady && mode === "api"){
     mode = "lite";
-    state.items.forEach(initPlayer);
+    entries.forEach(function(e){ if(e.visible) ensurePlayer(e); });
     toast("YouTube API yuklanmadi — oddiy rejimda davom etmoqda", 5000);
   }
 }, 9000);
