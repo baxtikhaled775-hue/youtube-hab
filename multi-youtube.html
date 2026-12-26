@@ -138,14 +138,7 @@ if(!state.cols) state.cols = 4;
 
 // Birinchi ochilishda namuna videolar (keyin ✕ bilan o'chirib, o'zingiznikini qo'shasiz)
 if(!hadStorage && state.items.length === 0){
-  var DEFAULT_VIDEOS = [
-    "XqZsoesa55w", // Baby Shark — bolalar uchun multik
-    "jNQXAC9IVRw", // Me at the zoo
-    "dQw4w9WgXcQ", // Rick Astley — musiqa
-    "JGwWNGJdvx8", // Ed Sheeran — Shape of You
-    "kJQP7kW5f8Y", // Despacito
-    "9bZkp7q19f0"  // Gangnam Style
-  ];
+  var DEFAULT_VIDEOS = []; // bo'sh boshlanadi — foydalanuvchi o'z havolalarini qo'shadi
   state.items = DEFAULT_VIDEOS.map(function(id, i){
     return { key: "kseed" + i, v: id, list: null };
   });
