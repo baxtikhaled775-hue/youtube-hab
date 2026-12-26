@@ -86,6 +86,7 @@ footer b{color:var(--dim);font-weight:600}
       <button data-cols="2">2</button>
       <button data-cols="3">3</button>
       <button data-cols="4">4</button>
+      <button data-cols="5">5</button>
     </div>
     <div style="width:1px;height:22px;background:var(--line)"></div>
     <button id="playAll">▶ Barchasini ijro</button>
@@ -121,7 +122,7 @@ footer b{color:var(--dim);font-weight:600}
 var $ = function(s){ return document.querySelector(s); };
 var grid = $("#grid"), input = $("#urlInput"), toastEl = $("#toast");
 var LS = "yt-kop-ekran-v2";
-var SLOTS = 8;   // launcher: har doim 8 ta oynacha
+var SLOTS = 20;  // bir sahifada 20 tagacha oyna
 
 var state = { items: [], cols: 4 };
 var hadStorage = false;
@@ -144,6 +145,23 @@ if(!hadStorage && state.items.length === 0){
   });
   try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){}
 }
+
+// URL orqali oldindan yuklash: /web/?v=ID1,ID2,... (yoki to'liq havolalar, vergul bilan)
+try{
+  var vParam = new URLSearchParams(location.search).get("v");
+  if(vParam){
+    var parsed = [];
+    vParam.split(",").map(function(s){ return s.trim(); }).filter(Boolean).forEach(function(p){
+      var id = extract(p);
+      if(id) parsed.push({ key: "kurl" + parsed.length + "_" + Math.random().toString(36).slice(2, 7), v: id.v, list: id.list });
+    });
+    if(parsed.length){
+      state.items = parsed;
+      if(state.cols < 4) state.cols = 4;
+      try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){}
+    }
+  }
+}catch(e){}
 
 var entries = new Map();   // key -> {item, tile, player, ...}
 var apiReady = false;
